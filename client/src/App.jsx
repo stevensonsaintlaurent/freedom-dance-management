@@ -66,6 +66,7 @@ import ManageAvailability from "./pages/manager/ManageAvailability";
 import ManageOperatingHours from "./pages/manager/ManageOperatingHours";
 import ManageEvents from "./pages/manager/ManageEvents";
 import CreateEvent from "./pages/manager/CreateEvent";
+import EditEvent from "./pages/manager/EditEvent";
 // ======================================================
 // PAGE CONTENT
 // ======================================================
@@ -491,6 +492,10 @@ function AppRoutes() {
                 element={<ManageOperatingHours />}
               />
 
+              {/* ========================================
+                          EVENT MANAGEMENT
+             ======================================== */}
+
               {/* MANAGE EVENTS */}
 
               <Route path="/manager/events" element={<ManageEvents />} />
@@ -499,15 +504,9 @@ function AppRoutes() {
 
               <Route path="/manager/events/new" element={<CreateEvent />} />
 
-              <Route
-                path="/manager/cancellations"
-                element={<ManageCancellations />}
-              />
+              {/* EDIT EVENT */}
 
-              <Route
-                path="/admin/cancellations"
-                element={<ManageCancellations />}
-              />
+              <Route path="/manager/events/:id/edit" element={<EditEvent />} />
             </Route>
 
             {/* ========================================

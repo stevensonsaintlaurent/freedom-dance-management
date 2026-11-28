@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { Link } from "react-router-dom";
+import { Link, useLocation, useNavigate } from "react-router-dom";
 import {
   CalendarDays,
   CalendarCheck,
@@ -17,6 +17,7 @@ import {
   AlertCircle,
   CalendarX,
   ImageOff,
+  CheckCircle2,
 } from "lucide-react";
 
 import api from "@/api/axios";
@@ -232,15 +233,25 @@ const EventCard = ({ event, onView }) => {
               View
             </button>
 
-            <button
-              type="button"
-              disabled
-              title="Event editing will be enabled in the next phase"
-              className="flex cursor-not-allowed items-center justify-center gap-2 rounded-xl bg-[#D4AF37]/40 px-4 py-3 text-sm font-bold text-black/70"
-            >
-              <Pencil size={17} />
-              Edit
-            </button>
+            {["DRAFT", "PUBLISHED"].includes(event.status) ? (
+              <Link
+                to={`/manager/events/${event.id}/edit`}
+                className="flex items-center justify-center gap-2 rounded-xl bg-[#D4AF37] px-4 py-3 text-sm font-bold text-black transition hover:bg-[#E5C65B] active:scale-[0.98]"
+              >
+                <Pencil size={17} />
+                Edit
+              </Link>
+            ) : (
+              <button
+                type="button"
+                disabled
+                title="This event status does not allow editing"
+                className="flex cursor-not-allowed items-center justify-center gap-2 rounded-xl bg-zinc-800 px-4 py-3 text-sm font-bold text-zinc-500"
+              >
+                <Pencil size={17} />
+                Edit
+              </button>
+            )}
           </div>
         </div>
       </div>
@@ -393,6 +404,31 @@ const ManageEvents = () => {
   const [status, setStatus] = useState("ALL");
   const [refreshKey, setRefreshKey] = useState(0);
   const [selectedEvent, setSelectedEvent] = useState(null);
+  const location = useLocation();
+  const navigate = useNavigate();
+
+  const [successMessage, setSuccessMessage] = useState("");
+
+  useEffect(() => {
+    if (location.state?.success) {
+      setSuccessMessage(location.state.success);
+
+      navigate(location.pathname + location.search, {
+        replace: true,
+        state: null,
+      });
+    }
+  }, [location, navigate]);
+
+  useEffect(() => {
+    if (!successMessage) return;
+
+    const timer = setTimeout(() => {
+      setSuccessMessage("");
+    }, 5000);
+
+    return () => clearTimeout(timer);
+  }, [successMessage]);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -491,6 +527,27 @@ const ManageEvents = () => {
   return (
     <div className="min-h-screen space-y-8 bg-zinc-950 text-white">
       {/* HEADER */}
+
+      {/* SUCCESS NOTIFICATION */}
+
+      {successMessage && (
+        <div
+          role="status"
+          className="flex items-center gap-3 rounded-xl border border-emerald-500/20 bg-emerald-500/10 p-4 text-emerald-400"
+        >
+          <CheckCircle2 size={22} className="shrink-0" />
+
+          <p className="flex-1 text-sm font-medium">{successMessage}</p>
+
+          <button
+            type="button"
+            onClick={() => setSuccessMessage("")}
+            className="text-sm hover:text-white"
+          >
+            Dismiss
+          </button>
+        </div>
+      )}
       <section className="rounded-3xl border border-[#D4AF37]/20 bg-gradient-to-br from-zinc-900 via-zinc-900 to-[#D4AF37]/10 p-6 md:p-8">
         <p className="text-xs font-bold uppercase tracking-[0.25em] text-[#D4AF37]">
           Freedom Dance Studio

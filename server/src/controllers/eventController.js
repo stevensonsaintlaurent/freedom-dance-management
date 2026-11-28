@@ -4,7 +4,11 @@ import {
   getManagerEventsService,
 } from "../services/eventService.js";
 
-import { createEventService } from "../services/eventManagementService.js";
+import {
+  createEventService,
+  getManagerEventByIdService,
+  updateEventService,
+} from "../services/eventManagementService.js";
 
 // ==========================================
 // RESPONSE HELPERS
@@ -96,11 +100,43 @@ export const getManagerEvents = async (req, res, next) => {
 
     const safeEvents = events.map(sanitizeEvent);
 
+    res.set("Cache-Control", "no-store");
+
     return res.status(200).json({
       success: true,
       count: safeEvents.length,
       events: safeEvents,
       summary,
+    });
+  } catch (error) {
+    next(error);
+  }
+};
+
+// ==========================================
+// MANAGER - GET INDIVIDUAL EVENT
+// ==========================================
+
+export const getManagerEventById = async (req, res, next) => {
+  try {
+    res.set("Cache-Control", "no-store");
+
+    // Authentication protection.
+    if (!req.user?.id) {
+      return res.status(401).json({
+        success: false,
+        message: "Authentication required",
+      });
+    }
+
+    const { id } = req.params;
+
+    // Retrieve the existing event.
+    const event = await getManagerEventByIdService(id);
+
+    return res.status(200).json({
+      success: true,
+      event: sanitizeEvent(event),
     });
   } catch (error) {
     next(error);
@@ -154,6 +190,45 @@ export const createEvent = async (req, res, next) => {
       replayed,
 
       event: safeEvent,
+    });
+  } catch (error) {
+    next(error);
+  }
+};
+
+// ==========================================
+// MANAGER - UPDATE EXISTING EVENT
+// ==========================================
+
+export const updateEvent = async (req, res, next) => {
+  try {
+    res.set("Cache-Control", "no-store");
+
+    // Authentication protection.
+    if (!req.user?.id) {
+      return res.status(401).json({
+        success: false,
+        message: "Authentication required",
+      });
+    }
+
+    const { id } = req.params;
+
+    // Update the existing event.
+    // The service validates the event version,
+    // editable fields and existing relationships.
+
+    const event = await updateEventService(id, req.body, req.user.id);
+
+    // Return the latest event information,
+    // including its updatedAt version.
+
+    return res.status(200).json({
+      success: true,
+
+      message: "Event updated successfully",
+
+      event: sanitizeEvent(event),
     });
   } catch (error) {
     next(error);

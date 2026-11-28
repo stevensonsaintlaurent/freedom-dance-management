@@ -421,6 +421,15 @@ const CreateEvent = () => {
       setPendingRetry(false);
 
       requestRef.current = null;
+
+      navigate("/manager/events", {
+        replace: true,
+        state: {
+          success: response.data.replayed
+            ? "Your event was already saved successfully."
+            : "Event created successfully as a draft.",
+        },
+      });
     } catch (requestError) {
       const status = requestError.response?.status;
 
