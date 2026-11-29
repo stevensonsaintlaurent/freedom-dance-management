@@ -16,6 +16,7 @@ import {
 import HomeGallery from "../../components/HomeGallery";
 import StudentTestimonials from "../../components/StudentTestimonials";
 import heroImage from "../../assets/recentClip1.jpeg";
+import HomeUpcomingEvents from "@/components/HomeUpcomingEvents";
 
 const danceStyles = [
   {

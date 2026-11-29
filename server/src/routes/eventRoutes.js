@@ -9,12 +9,18 @@ import {
   updateEvent,
 } from "../controllers/eventController.js";
 
+import {
+  getEventSessions,
+  createEventSession,
+  updateEventSession,
+} from "../controllers/eventSessionController.js";
+
 import { requireAuth, requireRole } from "../middleware/authMiddleware.js";
 
 const router = express.Router();
 
 // ==========================================
-// MANAGER / ADMIN - GET ALL EVENTS
+// MANAGER - GET ALL EVENTS
 // ==========================================
 
 router.get(
@@ -25,7 +31,38 @@ router.get(
 );
 
 // ==========================================
-// MANAGER / ADMIN - GET INDIVIDUAL EVENT
+// MANAGER - EVENT SESSION MANAGEMENT
+// ==========================================
+
+// Get all sessions belonging to an event.
+
+router.get(
+  "/manage/:id/sessions",
+  requireAuth,
+  requireRole("MANAGER", "ADMIN"),
+  getEventSessions,
+);
+
+// Create a new event session.
+
+router.post(
+  "/manage/:id/sessions",
+  requireAuth,
+  requireRole("MANAGER", "ADMIN"),
+  createEventSession,
+);
+
+// Update or deactivate an existing session.
+
+router.patch(
+  "/manage/:id/sessions/:sessionId",
+  requireAuth,
+  requireRole("MANAGER", "ADMIN"),
+  updateEventSession,
+);
+
+// ==========================================
+// MANAGER - GET INDIVIDUAL EVENT
 // ==========================================
 
 router.get(
@@ -36,7 +73,7 @@ router.get(
 );
 
 // ==========================================
-// MANAGER / ADMIN - UPDATE EVENT
+// MANAGER - UPDATE EVENT
 // ==========================================
 
 router.patch(
@@ -47,19 +84,19 @@ router.patch(
 );
 
 // ==========================================
-// MANAGER / ADMIN - CREATE EVENT
+// MANAGER - CREATE EVENT
 // ==========================================
 
 router.post("/", requireAuth, requireRole("MANAGER", "ADMIN"), createEvent);
 
 // ==========================================
-// PUBLIC - GET ALL EVENTS
+// PUBLIC - GET UPCOMING EVENTS
 // ==========================================
 
 router.get("/", getPublicEvents);
 
 // ==========================================
-// PUBLIC - GET EVENT BY SLUG
+// PUBLIC - GET EVENT DETAILS
 // ==========================================
 
 router.get("/:slug", getPublicEventBySlug);

@@ -18,6 +18,7 @@ import {
 // ======================================================
 
 const BLOCKING_RENTAL_STATUSES = ["PENDING", "APPROVED", "CONFIRMED"];
+const BLOCKING_EVENT_STATUSES = ["DRAFT", "PUBLISHED"];
 
 // ======================================================
 // OPERATING HOURS
@@ -123,6 +124,7 @@ export const getDailyAvailability = async (date, db = prisma) => {
     roomBlocks,
     studioCancellations,
     classCancellations,
+    eventSessions,
   ] = await Promise.all([
     // Active studio rooms
     db.studioRoom.findMany({
@@ -138,6 +140,47 @@ export const getDailyAvailability = async (date, db = prisma) => {
       },
       orderBy: {
         name: "asc",
+      },
+    }),
+
+    // Scheduled special event sessions
+    db.eventSession.findMany({
+      where: {
+        isActive: true,
+
+        roomId: {
+          not: null,
+        },
+
+        startsAt: {
+          lt: endsAt,
+        },
+
+        endsAt: {
+          gt: startsAt,
+        },
+
+        event: {
+          status: {
+            in: BLOCKING_EVENT_STATUSES,
+          },
+        },
+      },
+
+      select: {
+        id: true,
+        title: true,
+        roomId: true,
+        startsAt: true,
+        endsAt: true,
+
+        event: {
+          select: {
+            id: true,
+            title: true,
+            status: true,
+          },
+        },
       },
     }),
 
@@ -388,6 +431,32 @@ export const getDailyAvailability = async (date, db = prisma) => {
   events.sort((a, b) => a.startsAt.getTime() - b.startsAt.getTime());
 
   // ====================================================
+  // SPECIAL EVENT SESSIONS
+  // ====================================================
+
+  for (const session of eventSessions) {
+    events.push(
+      createEvent({
+        id: session.id,
+
+        type: "EVENT_SESSION",
+
+        title: `${session.event.title} — ${session.title}`,
+
+        roomIds: [session.roomId],
+
+        startsAt: session.startsAt,
+
+        endsAt: session.endsAt,
+
+        status: session.event.status,
+
+        unassigned: false,
+      }),
+    );
+  }
+
+  // ====================================================
   // ORGANIZE EVENTS BY ROOM
   // ====================================================
 
@@ -421,6 +490,9 @@ export const getDailyAvailability = async (date, db = prisma) => {
       rentals: events.filter((event) => event.type === "RENTAL").length,
 
       roomBlocks: events.filter((event) => event.type === "ROOM_BLOCK").length,
+
+      eventSessions: events.filter((event) => event.type === "EVENT_SESSION")
+        .length,
 
       unassignedEvents: events.filter((event) => event.unassigned).length,
     },

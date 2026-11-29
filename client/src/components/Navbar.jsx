@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Link, useLocation, useNavigate } from "react-router-dom";
 
 import {
@@ -22,6 +22,73 @@ import NotificationBell from "./notifications/NotificationBell";
 import { useAuth } from "../auth/AuthContext";
 
 // ==========================================
+// BRAND LOGO
+// ==========================================
+
+function BrandLogo({ onNavigate }) {
+  const [imageError, setImageError] = useState(false);
+
+  return (
+    <Link
+      to="/"
+      onClick={onNavigate}
+      aria-label="Freedom Dance Studio — Home"
+      className="group flex shrink-0 items-center gap-2.5"
+    >
+      {!imageError ? (
+        <img
+          src="/branding/freedom-icon.png"
+          alt="Freedom Dance Studio"
+          width={56}
+          height={56}
+          onError={() => setImageError(true)}
+          className="
+            size-12 shrink-0 object-contain
+            transition-transform duration-300
+            group-hover:scale-105 sm:size-14
+          "
+        />
+      ) : (
+        <div
+          aria-hidden="true"
+          className="
+            flex size-12 shrink-0 items-center
+            justify-center rounded-xl
+            border border-amber-500/30
+            bg-amber-500/10 text-2xl
+            font-black text-amber-400
+          "
+        >
+          F
+        </div>
+      )}
+
+      <div aria-hidden="true" className="flex flex-col">
+        <span
+          className="
+            text-sm font-black leading-tight
+            tracking-wider text-amber-400
+            sm:text-lg
+          "
+        >
+          FREEDOM
+        </span>
+
+        <span
+          className="
+            mt-1 text-[8px] font-semibold
+            tracking-[0.25em] text-zinc-300
+            sm:text-[10px]
+          "
+        >
+          DANCE STUDIO
+        </span>
+      </div>
+    </Link>
+  );
+}
+
+// ==========================================
 // NAVBAR
 // ==========================================
 
@@ -33,9 +100,15 @@ export default function Navbar() {
 
   const [mobileOpen, setMobileOpen] = useState(false);
   const [accountOpen, setAccountOpen] = useState(false);
+  const [signingOut, setSigningOut] = useState(false);
+
+  const accountRef = useRef(null);
+  const accountButtonRef = useRef(null);
+  const mobileButtonRef = useRef(null);
+  const signingOutRef = useRef(false);
 
   // ==========================================
-  // USER ROLE
+  // USER ROLES
   // ==========================================
 
   const role = String(user?.role || "").toUpperCase();
@@ -44,11 +117,19 @@ export default function Navbar() {
 
   const isInstructor = role === "INSTRUCTOR";
 
-  const dashboardPath = "/dashboard";
+  const userName =
+    [user?.firstName, user?.lastName].filter(Boolean).join(" ") ||
+    user?.name ||
+    "My Account";
 
   // ==========================================
   // CLOSE MENUS ON NAVIGATION
   // ==========================================
+
+  const closeMenus = () => {
+    setMobileOpen(false);
+    setAccountOpen(false);
+  };
 
   useEffect(() => {
     setMobileOpen(false);
@@ -56,20 +137,93 @@ export default function Navbar() {
   }, [location.pathname]);
 
   // ==========================================
+  // ACCOUNT OUTSIDE CLICK
+  // ==========================================
+
+  useEffect(() => {
+    if (!accountOpen) return;
+
+    const handleOutsideClick = (event) => {
+      if (accountRef.current && !accountRef.current.contains(event.target)) {
+        setAccountOpen(false);
+      }
+    };
+
+    document.addEventListener("pointerdown", handleOutsideClick);
+
+    return () => {
+      document.removeEventListener("pointerdown", handleOutsideClick);
+    };
+  }, [accountOpen]);
+
+  // ==========================================
+  // KEYBOARD ACCESSIBILITY
+  // ==========================================
+
+  useEffect(() => {
+    const handleEscape = (event) => {
+      if (event.key !== "Escape") return;
+
+      if (accountOpen) {
+        setAccountOpen(false);
+        accountButtonRef.current?.focus();
+      }
+
+      if (mobileOpen) {
+        setMobileOpen(false);
+        mobileButtonRef.current?.focus();
+      }
+    };
+
+    document.addEventListener("keydown", handleEscape);
+
+    return () => {
+      document.removeEventListener("keydown", handleEscape);
+    };
+  }, [accountOpen, mobileOpen]);
+
+  // ==========================================
+  // RESPONSIVE MENU RESET
+  // ==========================================
+
+  useEffect(() => {
+    const media = window.matchMedia("(min-width: 1280px)");
+
+    const handleResize = () => {
+      setMobileOpen(false);
+      setAccountOpen(false);
+    };
+
+    media.addEventListener("change", handleResize);
+
+    return () => {
+      media.removeEventListener("change", handleResize);
+    };
+  }, []);
+
+  // ==========================================
   // SIGN OUT
   // ==========================================
 
   const handleSignOut = async () => {
+    if (signingOutRef.current) return;
+
+    signingOutRef.current = true;
+    setSigningOut(true);
+
     try {
       await signOut();
 
-      setMobileOpen(false);
-      setAccountOpen(false);
+      closeMenus();
 
       navigate("/login", { replace: true });
     } catch (error) {
       console.error("Sign out failed:", error);
+
       alert("Unable to sign out. Please try again.");
+    } finally {
+      signingOutRef.current = false;
+      setSigningOut(false);
     }
   };
 
@@ -103,7 +257,7 @@ export default function Navbar() {
     {
       id: "dashboard",
       label: "My Dashboard",
-      to: dashboardPath,
+      to: "/dashboard",
       icon: LayoutDashboard,
     },
     {
@@ -150,19 +304,29 @@ export default function Navbar() {
   // SHARED STYLES
   // ==========================================
 
-  const goldButton =
-    "inline-flex items-center justify-center gap-2 " +
-    "rounded-xl bg-amber-400 px-4 py-2.5 " +
-    "text-sm font-bold text-zinc-950 " +
-    "transition-all hover:bg-amber-300 " +
-    "focus-visible:outline-none focus-visible:ring-2 " +
-    "focus-visible:ring-amber-400";
+  const goldButton = `
+    inline-flex shrink-0 items-center justify-center gap-2
+    whitespace-nowrap rounded-xl bg-amber-400
+    px-4 py-2.5 text-sm font-bold text-zinc-950
+    transition-colors hover:bg-amber-300
+    focus-visible:outline-none
+    focus-visible:ring-2 focus-visible:ring-amber-400
+  `;
 
-  const menuLink =
-    "flex w-full items-center gap-3 rounded-lg " +
-    "px-3 py-2.5 text-sm font-medium " +
-    "text-zinc-300 transition-colors " +
-    "hover:bg-white/5 hover:text-white";
+  const menuLink = `
+    flex w-full items-center gap-3 rounded-lg
+    px-3 py-2.5 text-sm font-medium text-zinc-300
+    transition-colors hover:bg-white/5 hover:text-white
+    focus-visible:outline-none
+    focus-visible:ring-2 focus-visible:ring-amber-400
+  `;
+
+  const signOutStyle = `
+    flex w-full items-center gap-3 rounded-lg
+    px-3 py-2.5 text-left text-sm font-medium
+    text-red-400 transition-colors hover:bg-red-500/10
+    disabled:cursor-not-allowed disabled:opacity-50
+  `;
 
   // ==========================================
   // RENDER
@@ -174,69 +338,43 @@ export default function Navbar() {
         sticky top-0 z-50 w-full
         border-b border-amber-500/15
         bg-zinc-950/95 text-white
-        shadow-lg shadow-black/10
-        backdrop-blur-xl
+        shadow-lg shadow-black/10 backdrop-blur-xl
       "
     >
       <div
         className="
           mx-auto flex h-20 max-w-7xl
           items-center justify-between
-          gap-4 px-4 sm:px-6 lg:px-8
+          gap-3 px-4 sm:px-6 xl:px-8
         "
       >
-        {/* ======================================
-            BRAND
-        ====================================== */}
+        {/* BRAND LOGO */}
 
-        <Link to="/" className="group flex shrink-0 items-center gap-3">
-          <div
-            className="
-              flex size-11 items-center justify-center
-              rounded-xl border border-amber-500/40
-              bg-amber-500/10 text-2xl font-black
-              text-amber-400 transition-colors
-              group-hover:bg-amber-500/20
-            "
-          >
-            F
-          </div>
+        <BrandLogo onNavigate={closeMenus} />
 
-          <div className="hidden flex-col sm:flex">
-            <span className="text-sm font-black tracking-wider sm:text-base">
-              FREEDOM <span className="text-amber-400">DANCE</span>
-            </span>
-
-            <span className="text-[10px] font-semibold tracking-[0.4em] text-zinc-400">
-              STUDIO
-            </span>
-          </div>
-        </Link>
-
-        {/* ======================================
-            DESKTOP NAVIGATION
-        ====================================== */}
+        {/* DESKTOP NAVIGATION */}
 
         <NavLinks />
 
-        {/* ======================================
-            DESKTOP ACTIONS
-        ====================================== */}
+        {/* DESKTOP ACTIONS */}
 
-        <div className="hidden shrink-0 items-center gap-3 lg:flex">
+        <div className="hidden shrink-0 items-center gap-2 xl:flex">
           <Link to="/schedule" className={goldButton}>
             <CalendarCheck className="size-4" />
             Book a Class
           </Link>
 
           {user && <NotificationBell />}
+
           {user ? (
-            <div className="group relative">
+            <div ref={accountRef} className="relative">
               <button
+                ref={accountButtonRef}
                 type="button"
                 onClick={() => setAccountOpen((open) => !open)}
-                aria-label="Open account menu"
+                aria-label="Account menu"
                 aria-expanded={accountOpen}
+                aria-controls="desktop-account-menu"
                 className="
                   flex items-center gap-2 rounded-full
                   border border-white/10 px-2 py-1
@@ -253,79 +391,79 @@ export default function Navbar() {
                   {getInitials()}
                 </span>
 
-                <ChevronDown className="size-4 text-zinc-400" />
+                <ChevronDown
+                  className={`size-4 text-zinc-400 transition-transform ${
+                    accountOpen ? "rotate-180" : ""
+                  }`}
+                />
               </button>
 
-              {accountOpen && (
+              {/* ACCOUNT DROPDOWN */}
+
+              <div
+                id="desktop-account-menu"
+                hidden={!accountOpen}
+                className="absolute right-0 top-full z-50 w-64 pt-3"
+              >
                 <div
                   className="
-                    absolute right-0 top-full z-50
-                    w-64 pt-3
+                    rounded-2xl border border-amber-500/20
+                    bg-zinc-900 p-2 shadow-2xl
                   "
                 >
-                  <div className="rounded-xl border border-white/10 bg-zinc-900 p-2 shadow-2xl">
-                    <div className="border-b border-white/10 px-3 py-3">
-                      <p className="text-sm font-semibold text-white">
-                        {[user.firstName, user.lastName]
-                          .filter(Boolean)
-                          .join(" ") ||
-                          user.name ||
-                          "My Account"}
-                      </p>
+                  <div className="border-b border-white/10 px-3 py-3">
+                    <p className="text-sm font-semibold text-white">
+                      {userName}
+                    </p>
 
-                      <p className="mt-1 truncate text-xs text-zinc-400">
-                        {user.email}
-                      </p>
-                    </div>
+                    <p className="mt-1 truncate text-xs text-zinc-400">
+                      {user.email}
+                    </p>
 
-                    <div className="py-2">
-                      {dashboardLinks.map((link) => {
-                        const Icon = link.icon;
+                    <p className="mt-2 text-xs font-semibold text-amber-400">
+                      {role}
+                    </p>
+                  </div>
 
-                        return (
-                          <Link
-                            key={link.id}
-                            to={link.to}
-                            onClick={() => setAccountOpen(false)}
-                            className={menuLink}
-                          >
-                            <Icon className="size-4 text-amber-400" />
-                            {link.label}
-                          </Link>
-                        );
-                      })}
-                    </div>
-
-                    <div className="border-t border-white/10 pt-2">
-                      <button
-                        type="button"
-                        onClick={handleSignOut}
-                        className="
-                          flex w-full items-center gap-3
-                          rounded-lg px-3 py-2.5
-                          text-left text-sm font-medium
-                          text-red-400 transition-colors
-                          hover:bg-red-500/10
-                        "
+                  <div className="space-y-1 py-2">
+                    {dashboardLinks.map(({ id, label, to, icon: Icon }) => (
+                      <Link
+                        key={id}
+                        to={to}
+                        onClick={closeMenus}
+                        className={menuLink}
                       >
-                        <LogOut className="size-4" />
-                        Sign Out
-                      </button>
-                    </div>
+                        <Icon className="size-4 shrink-0 text-amber-400" />
+                        {label}
+                      </Link>
+                    ))}
+                  </div>
+
+                  <div className="border-t border-white/10 pt-2">
+                    <button
+                      type="button"
+                      disabled={signingOut}
+                      onClick={handleSignOut}
+                      className={signOutStyle}
+                    >
+                      <LogOut className="size-4" />
+
+                      {signingOut ? "Signing out..." : "Sign Out"}
+                    </button>
                   </div>
                 </div>
-              )}
+              </div>
             </div>
           ) : (
             <>
               <Link
                 to="/login"
                 className="
-                  inline-flex items-center gap-2
-                  rounded-lg px-3 py-2
+                  inline-flex items-center gap-1.5
+                  whitespace-nowrap rounded-lg px-2 py-2
                   text-sm font-medium text-zinc-300
-                  transition-colors
-                  hover:bg-white/5 hover:text-white
+                  transition-colors hover:bg-white/5
+                  hover:text-white
                 "
               >
                 <LogIn className="size-4" />
@@ -335,11 +473,11 @@ export default function Navbar() {
               <Link
                 to="/register"
                 className="
-                  inline-flex items-center gap-2
-                  rounded-lg border border-amber-500/30
-                  px-3 py-2 text-sm font-medium
-                  text-amber-400 transition-colors
-                  hover:bg-amber-500/10
+                  inline-flex items-center gap-1.5
+                  whitespace-nowrap rounded-lg
+                  border border-amber-500/30 px-3 py-2
+                  text-sm font-medium text-amber-400
+                  transition-colors hover:bg-amber-500/10
                 "
               >
                 <UserPlus className="size-4" />
@@ -349,25 +487,37 @@ export default function Navbar() {
           )}
         </div>
 
-        {/* ======================================
-            MOBILE MENU BUTTON
-        ====================================== */}
+        {/* MOBILE AND TABLET ACTIONS */}
 
-        <div className="flex items-center gap-2 lg:hidden">
+        <div className="flex shrink-0 items-center gap-2 xl:hidden">
+          <Link
+            to="/schedule"
+            onClick={closeMenus}
+            className={`${goldButton} hidden sm:inline-flex`}
+          >
+            <CalendarCheck className="size-4" />
+            Book a Class
+          </Link>
+
           {user && <NotificationBell />}
+
           <button
+            ref={mobileButtonRef}
             type="button"
             onClick={() => setMobileOpen((open) => !open)}
             aria-label={
               mobileOpen ? "Close navigation menu" : "Open navigation menu"
             }
             aria-expanded={mobileOpen}
+            aria-controls="mobile-navigation"
             className="
-            inline-flex size-10 items-center
-            justify-center rounded-lg
-            text-white transition-colors
-            hover:bg-white/10 lg:hidden
-          "
+              inline-flex size-10 items-center
+              justify-center rounded-xl
+              border border-white/10
+              text-white transition-colors
+              hover:border-amber-500/30
+              hover:bg-amber-500/10
+            "
           >
             {mobileOpen ? (
               <X className="size-6" />
@@ -378,89 +528,98 @@ export default function Navbar() {
         </div>
       </div>
 
-      {/* ======================================
-          MOBILE NAVIGATION
-      ====================================== */}
+      {/* MOBILE NAVIGATION */}
 
-      {mobileOpen && (
-        <div
-          className="
-            max-h-[calc(100dvh-80px)]
-            overflow-y-auto border-t
-            border-white/10 bg-zinc-950
-            px-4 py-5 lg:hidden
-          "
-        >
+      <div
+        id="mobile-navigation"
+        hidden={!mobileOpen}
+        className="
+          max-h-[calc(100dvh-80px)]
+          overflow-y-auto border-t border-white/10
+          bg-zinc-950 px-4 py-5 xl:hidden
+        "
+      >
+        {mobileOpen && (
           <div className="mx-auto max-w-xl space-y-4">
-            <NavLinks mobileMenu onNavigate={() => setMobileOpen(false)} />
+            <NavLinks mobileMenu onNavigate={closeMenus} />
+
+            {/* MOBILE BOOKING BUTTON */}
 
             <div className="border-t border-white/10 pt-4">
               <Link
                 to="/schedule"
-                onClick={() => setMobileOpen(false)}
+                onClick={closeMenus}
                 className={`${goldButton} w-full`}
               >
                 <CalendarCheck className="size-4" />
-                Book Your First Class
+                Book a Class
               </Link>
             </div>
 
+            {/* MOBILE ACCOUNT */}
+
             {user ? (
               <div className="space-y-1 border-t border-white/10 pt-4">
-                <div className="px-3 pb-3">
-                  <p className="text-sm font-semibold text-white">
-                    {[user.firstName, user.lastName]
-                      .filter(Boolean)
-                      .join(" ") ||
-                      user.name ||
-                      "My Account"}
-                  </p>
+                <div className="flex items-center gap-3 px-3 pb-4">
+                  <span
+                    className="
+                      flex size-11 shrink-0 items-center
+                      justify-center rounded-full
+                      bg-amber-500/15 font-bold text-amber-400
+                    "
+                  >
+                    {getInitials()}
+                  </span>
 
-                  <p className="mt-1 text-xs text-zinc-400">{user.email}</p>
+                  <div className="min-w-0">
+                    <p className="text-sm font-semibold text-white">
+                      {userName}
+                    </p>
+
+                    <p className="mt-1 truncate text-xs text-zinc-400">
+                      {user.email}
+                    </p>
+
+                    <p className="mt-1 text-xs font-semibold text-amber-400">
+                      {role}
+                    </p>
+                  </div>
                 </div>
 
-                {dashboardLinks.map((link) => {
-                  const Icon = link.icon;
-
-                  return (
-                    <Link
-                      key={link.id}
-                      to={link.to}
-                      onClick={() => setMobileOpen(false)}
-                      className={menuLink}
-                    >
-                      <Icon className="size-4 text-amber-400" />
-                      {link.label}
-                    </Link>
-                  );
-                })}
+                {dashboardLinks.map(({ id, label, to, icon: Icon }) => (
+                  <Link
+                    key={id}
+                    to={to}
+                    onClick={closeMenus}
+                    className={menuLink}
+                  >
+                    <Icon className="size-4 shrink-0 text-amber-400" />
+                    {label}
+                  </Link>
+                ))}
 
                 <button
                   type="button"
+                  disabled={signingOut}
                   onClick={handleSignOut}
-                  className="
-                    flex w-full items-center gap-3
-                    rounded-lg px-3 py-2.5
-                    text-left text-sm font-medium
-                    text-red-400 transition-colors
-                    hover:bg-red-500/10
-                  "
+                  className={signOutStyle}
                 >
                   <LogOut className="size-4" />
-                  Sign Out
+
+                  {signingOut ? "Signing out..." : "Sign Out"}
                 </button>
               </div>
             ) : (
               <div className="grid grid-cols-2 gap-3 border-t border-white/10 pt-4">
                 <Link
                   to="/login"
-                  onClick={() => setMobileOpen(false)}
+                  onClick={closeMenus}
                   className="
-                    flex items-center justify-center
-                    gap-2 rounded-lg border
-                    border-white/10 px-3 py-3
-                    text-sm font-medium text-white
-                    transition-colors hover:bg-white/5
+                    flex items-center justify-center gap-2
+                    rounded-xl border border-white/10
+                    px-3 py-3 text-sm font-medium
+                    text-white transition-colors
+                    hover:bg-white/5
                   "
                 >
                   <LogIn className="size-4" />
@@ -469,13 +628,12 @@ export default function Navbar() {
 
                 <Link
                   to="/register"
-                  onClick={() => setMobileOpen(false)}
+                  onClick={closeMenus}
                   className="
-                    flex items-center justify-center
-                    gap-2 rounded-lg border
-                    border-amber-500/30 px-3 py-3
-                    text-sm font-medium text-amber-400
-                    transition-colors
+                    flex items-center justify-center gap-2
+                    rounded-xl border border-amber-500/30
+                    px-3 py-3 text-sm font-medium
+                    text-amber-400 transition-colors
                     hover:bg-amber-500/10
                   "
                 >
@@ -485,8 +643,8 @@ export default function Navbar() {
               </div>
             )}
           </div>
-        </div>
-      )}
+        )}
+      </div>
     </header>
   );
 }

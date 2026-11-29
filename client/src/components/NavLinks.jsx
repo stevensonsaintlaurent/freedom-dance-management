@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import { NavLink, useLocation } from "react-router-dom";
 
 import {
@@ -9,302 +9,202 @@ import {
   PartyPopper,
   ChevronDown,
   Users,
-  CalendarCheck,
   Camera,
 } from "lucide-react";
 
-// ==========================================
-// PUBLIC NAVIGATION
-// ==========================================
-
 const mainLinks = [
+  { label: "Home", to: "/", icon: Home },
+  { label: "Classes", to: "/classes", icon: Music2 },
+  { label: "Schedule", to: "/schedule", icon: CalendarDays },
+  { label: "Events", to: "/events", icon: PartyPopper },
+];
+
+const moreLinks = [
   {
-    id: "home",
-    label: "Home",
-    to: "/",
-    icon: Home,
-  },
-  {
-    id: "events",
-    label: "Upcoming Events",
-    to: "/events",
-    icon: PartyPopper,
-  },
-  {
-    id: "gallery",
     label: "Gallery",
     to: "/gallery",
     icon: Camera,
+    description: "Explore our dance community",
   },
   {
-    id: "rental",
     label: "Studio Rental",
     to: "/rental",
     icon: Building2,
-  },
-];
-
-const classLinks = [
-  {
-    id: "freedom-classes",
-    label: "Freedom Classes",
-    description: "Classes taught by Freedom instructors",
-    to: "/classes",
-    icon: Music2,
+    description: "Rent our professional dance space",
   },
   {
-    id: "independent-classes",
     label: "Independent Instructors",
-    description: "Classes hosted by independent instructors",
     to: "/independent",
     icon: Users,
+    description: "Discover more instructors and classes",
   },
 ];
-
-const additionalLinks = [
-  {
-    id: "schedule",
-    label: "Class Schedule",
-    to: "/schedule",
-    icon: CalendarDays,
-  },
-  {
-    id: "booking",
-    label: "Book a Class",
-    to: "/schedule",
-    icon: CalendarCheck,
-  },
-];
-
-// ==========================================
-// COMPONENT
-// ==========================================
 
 export default function NavLinks({
   mobileMenu = false,
   onNavigate = () => {},
 }) {
   const location = useLocation();
-  const [classesOpen, setClassesOpen] = useState(false);
+  const [moreOpen, setMoreOpen] = useState(false);
 
-  const isClassesActive = classLinks.some(
-    (link) => location.pathname === link.to,
+  const dropdownRef = useRef(null);
+  const buttonRef = useRef(null);
+  const dropdownId = useId();
+
+  const isMoreActive = moreLinks.some(
+    ({ to }) =>
+      location.pathname === to || location.pathname.startsWith(`${to}/`),
   );
 
-  const linkStyles = ({ isActive }) =>
-    mobileMenu
-      ? `flex w-full items-center gap-3 rounded-xl px-4 py-3
-         text-sm font-semibold transition-colors
-         ${
-           isActive
-             ? "bg-amber-500/15 text-amber-400"
-             : "text-zinc-300 hover:bg-white/5 hover:text-white"
-         }`
-      : `inline-flex shrink-0 items-center gap-1.5
-         whitespace-nowrap rounded-lg px-2 py-2
-         text-sm font-medium transition-colors xl:px-3
-         ${
-           isActive
-             ? "bg-amber-500/10 text-amber-400"
-             : "text-zinc-300 hover:bg-white/5 hover:text-white"
-         }`;
+  useEffect(() => {
+    setMoreOpen(false);
+  }, [location.pathname]);
+
+  useEffect(() => {
+    if (!moreOpen) return;
+
+    const handleOutsideClick = (event) => {
+      if (dropdownRef.current && !dropdownRef.current.contains(event.target)) {
+        setMoreOpen(false);
+      }
+    };
+
+    const handleEscape = (event) => {
+      if (event.key === "Escape") {
+        setMoreOpen(false);
+        buttonRef.current?.focus();
+      }
+    };
+
+    document.addEventListener("pointerdown", handleOutsideClick);
+    document.addEventListener("keydown", handleEscape);
+
+    return () => {
+      document.removeEventListener("pointerdown", handleOutsideClick);
+      document.removeEventListener("keydown", handleEscape);
+    };
+  }, [moreOpen]);
 
   const handleNavigate = () => {
-    setClassesOpen(false);
+    setMoreOpen(false);
     onNavigate();
   };
 
-  // ==========================================
-  // MOBILE LINKS
-  // ==========================================
+  const activeStyle = "bg-amber-500/10 text-amber-400";
 
-  if (mobileMenu) {
-    return (
-      <nav aria-label="Mobile navigation" className="flex flex-col gap-1">
-        {mainLinks.map((link) => {
-          const Icon = link.icon;
+  const inactiveStyle = "text-zinc-300 hover:bg-white/5 hover:text-white";
 
-          return (
-            <NavLink
-              key={link.id}
-              to={link.to}
-              end={link.to === "/"}
-              onClick={handleNavigate}
-              className={linkStyles}
-            >
-              <Icon className="size-5" />
-              {link.label}
-            </NavLink>
-          );
-        })}
+  const focusStyle =
+    "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400";
 
-        <button
-          type="button"
-          onClick={() => setClassesOpen((open) => !open)}
-          aria-expanded={classesOpen}
-          aria-controls="mobile-class-links"
-          className={`flex w-full items-center justify-between
-            rounded-xl px-4 py-3 text-sm font-semibold
-            transition-colors ${
-              isClassesActive
-                ? "bg-amber-500/15 text-amber-400"
-                : "text-zinc-300 hover:bg-white/5 hover:text-white"
-            }`}
+  const baseStyle = mobileMenu
+    ? `flex w-full items-center gap-3 rounded-xl px-4 py-3
+       text-sm font-semibold transition-colors ${focusStyle}`
+    : `inline-flex shrink-0 items-center gap-1 whitespace-nowrap
+       rounded-lg px-3 py-2 text-sm font-medium
+       transition-colors ${focusStyle}`;
+
+  const linkStyle = ({ isActive }) =>
+    `${baseStyle} ${isActive ? activeStyle : inactiveStyle}`;
+
+  return (
+    <nav
+      aria-label={mobileMenu ? "Mobile navigation" : "Main navigation"}
+      className={
+        mobileMenu ? "flex flex-col gap-1" : "hidden items-center gap-1 xl:flex"
+      }
+    >
+      {mainLinks.map(({ label, to, icon: Icon }) => (
+        <NavLink
+          key={to}
+          to={to}
+          end={to === "/"}
+          onClick={handleNavigate}
+          className={linkStyle}
         >
-          <span className="flex items-center gap-3">
-            <Music2 className="size-5" />
-            Classes
-          </span>
+          {mobileMenu && (
+            <Icon className="size-5 shrink-0" aria-hidden="true" />
+          )}
+
+          {label}
+        </NavLink>
+      ))}
+
+      {/* MORE MENU */}
+
+      <div
+        ref={dropdownRef}
+        className={mobileMenu ? "w-full" : "relative shrink-0"}
+      >
+        <button
+          ref={buttonRef}
+          type="button"
+          aria-expanded={moreOpen}
+          aria-controls={dropdownId}
+          onClick={() => setMoreOpen((open) => !open)}
+          className={`${baseStyle}
+            ${mobileMenu ? "justify-between" : ""}
+            ${moreOpen || isMoreActive ? activeStyle : inactiveStyle}`}
+        >
+          <span>{moreOpen ? "See Less" : "See More"}</span>
 
           <ChevronDown
+            aria-hidden="true"
             className={`size-4 transition-transform ${
-              classesOpen ? "rotate-180" : ""
+              moreOpen ? "rotate-180" : ""
             }`}
           />
         </button>
 
-        {classesOpen && (
-          <div
-            id="mobile-class-links"
-            className="ml-5 space-y-1 border-l border-white/10 pl-3"
-          >
-            {classLinks.map((link) => {
-              const Icon = link.icon;
-
-              return (
-                <NavLink
-                  key={link.id}
-                  to={link.to}
-                  onClick={handleNavigate}
-                  className={linkStyles}
-                >
-                  <Icon className="size-4 shrink-0" />
-
-                  <span>
-                    <span className="block">{link.label}</span>
-
-                    <span className="block text-xs font-normal text-zinc-500">
-                      {link.description}
-                    </span>
-                  </span>
-                </NavLink>
-              );
-            })}
-          </div>
-        )}
-
-        <div className="my-2 border-t border-white/10" />
-
-        {additionalLinks.map((link) => {
-          const Icon = link.icon;
-
-          return (
-            <NavLink
-              key={link.id}
-              to={link.to}
-              onClick={handleNavigate}
-              className={linkStyles}
-            >
-              <Icon className="size-5" />
-              {link.label}
-            </NavLink>
-          );
-        })}
-      </nav>
-    );
-  }
-
-  // ==========================================
-  // DESKTOP LINKS
-  // ==========================================
-
-  return (
-    <nav
-      aria-label="Main navigation"
-      className="hidden items-center gap-0.5 lg:flex xl:gap-1"
-    >
-      {mainLinks.map((link) => {
-        const Icon = link.icon;
-
-        return (
-          <NavLink
-            key={link.id}
-            to={link.to}
-            end={link.to === "/"}
-            className={linkStyles}
-          >
-            <Icon className="hidden size-4 shrink-0 xl:block" />
-            {link.label}
-          </NavLink>
-        );
-      })}
-
-      {/* CLASSES DROPDOWN */}
-
-      <div className="group relative shrink-0">
-        <button
-          type="button"
-          aria-haspopup="true"
-          className={`inline-flex items-center gap-1.5
-            whitespace-nowrap rounded-lg px-2 py-2
-            text-sm font-medium transition-colors xl:px-3
-            ${
-              isClassesActive
-                ? "bg-amber-500/10 text-amber-400"
-                : "text-zinc-300 hover:bg-white/5 hover:text-white"
-            }`}
-        >
-          <Music2 className="hidden size-4 xl:block" />
-          Classes
-          <ChevronDown className="size-4 transition-transform group-hover:rotate-180" />
-        </button>
-
         <div
-          className="invisible absolute right-0 top-full z-50
-            w-72 pt-3 opacity-0 transition-all
-            group-hover:visible group-hover:opacity-100
-            group-focus-within:visible group-focus-within:opacity-100"
+          id={dropdownId}
+          hidden={!moreOpen}
+          className={
+            mobileMenu
+              ? "ml-4 mt-2 border-l border-amber-500/20 pl-3"
+              : "absolute right-0 top-full z-50 w-72 pt-3"
+          }
         >
-          <div className="rounded-xl border border-white/10 bg-zinc-900 p-2 shadow-2xl">
-            {classLinks.map((link) => {
-              const Icon = link.icon;
+          <div
+            className={
+              mobileMenu
+                ? "space-y-1"
+                : "space-y-1 rounded-2xl border border-amber-500/20 bg-zinc-900 p-2 shadow-2xl"
+            }
+          >
+            {!mobileMenu && (
+              <p className="px-3 py-2 text-xs font-semibold uppercase tracking-widest text-zinc-400">
+                Explore Freedom
+              </p>
+            )}
 
-              return (
-                <NavLink
-                  key={link.id}
-                  to={link.to}
-                  className={({ isActive }) =>
-                    `flex items-start gap-3 rounded-lg px-3 py-3 transition-colors ${
-                      isActive
-                        ? "bg-amber-500/10 text-amber-400"
-                        : "text-zinc-200 hover:bg-white/5"
-                    }`
-                  }
-                >
-                  <Icon className="mt-0.5 size-5 shrink-0 text-amber-400" />
+            {moreLinks.map(({ label, to, icon: Icon, description }) => (
+              <NavLink
+                key={to}
+                to={to}
+                onClick={handleNavigate}
+                className={({ isActive }) =>
+                  `flex items-start gap-3 rounded-xl px-3 py-3
+                    transition-colors ${focusStyle}
+                    ${isActive ? activeStyle : inactiveStyle}`
+                }
+              >
+                <span className="flex size-10 shrink-0 items-center justify-center rounded-lg bg-amber-500/10">
+                  <Icon aria-hidden="true" className="size-5 text-amber-400" />
+                </span>
 
-                  <span>
-                    <span className="block text-sm font-semibold">
-                      {link.label}
-                    </span>
+                <span>
+                  <span className="block text-sm font-semibold">{label}</span>
 
-                    <span className="mt-1 block text-xs text-zinc-500">
-                      {link.description}
-                    </span>
+                  <span className="mt-1 block text-xs leading-relaxed text-zinc-400">
+                    {description}
                   </span>
-                </NavLink>
-              );
-            })}
+                </span>
+              </NavLink>
+            ))}
           </div>
         </div>
       </div>
-
-      {/* WEEKLY SCHEDULE */}
-
-      <NavLink to="/schedule" className={linkStyles}>
-        <CalendarDays className="hidden size-4 xl:block" />
-        Schedule
-      </NavLink>
     </nav>
   );
 }
