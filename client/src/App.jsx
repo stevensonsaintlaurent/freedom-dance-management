@@ -25,6 +25,7 @@ import ProtectedRoute from "./components/ProtectedRoute";
 
 import Page from "./components/Page";
 import CreateWeeklyClass from "./components/weeklyClasses/CreateWeeklyClass";
+import RouteSEO from "./components/seo/RouteSEO";
 
 // ======================================================
 // PUBLIC PAGES
@@ -43,6 +44,7 @@ import EventDetails from "./pages/public/EventDetails";
 import Pricing from "./pages/public/Pricing";
 import Instructors from "./pages/public/Instructors";
 import IndependentClasses from "./pages/public/IndependentClasses";
+import Testimonials from "./pages/public/Testimonials";
 
 // ======================================================
 // SHARED PAGES
@@ -72,6 +74,7 @@ import ManageOperatingHours from "./pages/manager/ManageOperatingHours";
 import ManageEvents from "./pages/manager/ManageEvents";
 import CreateEvent from "./pages/manager/CreateEvent";
 import EditEvent from "./pages/manager/EditEvent";
+
 // ======================================================
 // PAGE CONTENT
 // ======================================================
@@ -276,6 +279,8 @@ function AppRoutes() {
     <>
       <ScrollToTop />
 
+      <RouteSEO />
+
       <Routes>
         {/* ============================================
             PUBLIC ROUTES
@@ -291,7 +296,10 @@ function AppRoutes() {
           <Route path="/gallery" element={<Gallery />} />
           <Route path="/pricing" element={<Pricing />} />
           <Route path="/instructors" element={<Instructors />} />
+
+          {/* INDEPENDENT INSTRUCTORS */}
           <Route path="/independent" element={<IndependentClasses />} />
+          <Route path="/testimonials" element={<Testimonials />} />
 
           {/* FREEDOM CLASSES */}
 
@@ -309,20 +317,6 @@ function AppRoutes() {
             }
           />
 
-          {/* INDEPENDENT INSTRUCTORS */}
-
-          <Route
-            path="/independent"
-            element={
-              <StaticPage
-                name="independent"
-                links={[
-                  ["Freedom Classes", "/classes"],
-                  ["View Schedule", "/schedule"],
-                ]}
-              />
-            }
-          />
           {/* STUDIO RENTAL */}
 
           <Route path="/rental" element={<Rental />} />

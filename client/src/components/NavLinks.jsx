@@ -12,6 +12,7 @@ import {
   Camera,
   Wallet,
   GraduationCap,
+  MessageSquare,
 } from "lucide-react";
 
 const mainLinks = [
@@ -51,6 +52,11 @@ const moreLinks = [
     to: "/independent",
     icon: Users,
     description: "Discover more instructors and classes",
+  },
+  {
+    label: "Testimonials",
+    to: "/testimonials",
+    icon: MessageSquare,
   },
 ];
 

@@ -21,6 +21,7 @@ import {
 } from "lucide-react";
 
 import { plans, pricingCategories, studioPricing } from "../../data/plans";
+import RouteSEO from "@/components/seo/RouteSEO";
 
 // ==========================================
 // CONFIGURATION
@@ -729,6 +730,8 @@ export default function Pricing() {
       </section>
 
       <StudioBenefits />
+
+      <RouteSEO />
 
       <PricingFAQ />
 
