@@ -11,6 +11,7 @@ import {
   Users,
   Camera,
   Wallet,
+  GraduationCap,
 } from "lucide-react";
 
 const mainLinks = [
@@ -23,6 +24,12 @@ const mainLinks = [
     label: "Pricing",
     to: "/pricing",
     icon: Wallet,
+  },
+  {
+    id: "instructors",
+    label: "Instructors",
+    to: "/instructors",
+    icon: GraduationCap,
   },
 ];
 

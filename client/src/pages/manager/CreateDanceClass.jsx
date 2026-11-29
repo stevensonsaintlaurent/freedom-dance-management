@@ -39,7 +39,7 @@ const initialForm = {
   startTime: "",
   endTime: "",
   capacity: 20,
-  price: 15,
+  price: 20,
   instructorId: "",
   roomId: "",
 };

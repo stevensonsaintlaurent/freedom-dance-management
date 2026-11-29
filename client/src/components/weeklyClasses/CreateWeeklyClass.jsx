@@ -41,7 +41,7 @@ const initialForm = {
   startTime: "18:00",
   durationMinutes: 60,
   capacity: 20,
-  price: 15,
+  price: 20,
   instructorId: "",
   roomId: "",
 };
@@ -803,3 +803,4 @@ export default function CreateWeeklyClass() {
     </div>
   );
 }
+

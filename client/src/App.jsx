@@ -41,6 +41,8 @@ import Gallery from "./pages/public/Gallery";
 import UpcomingEvents from "./pages/public/UpcomingEvents";
 import EventDetails from "./pages/public/EventDetails";
 import Pricing from "./pages/public/Pricing";
+import Instructors from "./pages/public/Instructors";
+import IndependentClasses from "./pages/public/IndependentClasses";
 
 // ======================================================
 // SHARED PAGES
@@ -288,6 +290,8 @@ function AppRoutes() {
           <Route path="/booking-success" element={<BookingSuccess />} />
           <Route path="/gallery" element={<Gallery />} />
           <Route path="/pricing" element={<Pricing />} />
+          <Route path="/instructors" element={<Instructors />} />
+          <Route path="/independent" element={<IndependentClasses />} />
 
           {/* FREEDOM CLASSES */}
 

@@ -18,6 +18,7 @@ import StudentTestimonials from "../../components/StudentTestimonials";
 import heroImage from "../../assets/recentClip1.jpeg";
 import HomeUpcomingEvents from "@/components/HomeUpcomingEvents";
 import HomePricing from "../../components/HomePricing";
+import HomeInstructors from "../../components/HomeInstructors";
 
 const danceStyles = [
   {
@@ -166,7 +167,7 @@ const Landing = () => {
       <div className="mx-auto grid max-w-7xl grid-cols-2 gap-6 px-6 py-10 text-center lg:grid-cols-4">
         {[
           ["FREE", "First beginner class"],
-          ["$15", "Regular group drop-in"],
+          ["$20", "Online drop-in · $30 walk-in"],
           ["2", "Studio rooms"],
           ["All Levels", "Dance experience"],
         ].map(([value, label]) => (
@@ -225,6 +226,7 @@ const Landing = () => {
       </section>
 
       <HomePricing />
+      <HomeInstructors />
 
       <HomeGallery />
       <StudentTestimonials />
