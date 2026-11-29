@@ -38,6 +38,8 @@ import BookClass from "./pages/public/BookClass";
 import BookingSuccess from "./pages/public/BookingSuccess";
 import Rental from "./pages/public/Rental";
 import Gallery from "./pages/public/Gallery";
+import UpcomingEvents from "./pages/public/UpcomingEvents";
+import EventDetails from "./pages/public/EventDetails";
 
 // ======================================================
 // SHARED PAGES
@@ -319,20 +321,13 @@ function AppRoutes() {
 
           <Route path="/rental" element={<Rental />} />
 
-          {/* EVENTS */}
+          {/* UPCOMING EVENTS */}
 
-          <Route
-            path="/events"
-            element={
-              <StaticPage
-                name="events"
-                links={[
-                  ["View Schedule", "/schedule"],
-                  ["Book an Event", "/checkout"],
-                ]}
-              />
-            }
-          />
+          <Route path="/events" element={<UpcomingEvents />} />
+
+          {/* INDIVIDUAL EVENT DETAILS */}
+
+          <Route path="/events/:slug" element={<EventDetails />} />
 
           {/* CHECKOUT */}
 

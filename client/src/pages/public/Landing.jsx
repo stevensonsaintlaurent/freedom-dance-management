@@ -103,8 +103,6 @@ const Landing = () => {
               >
                 <CalendarDays size={20} />
                 Upcoming Events
-                <HomeGallery />
-                <StudentTestimonials />
               </Link>
             </div>
 
@@ -119,14 +117,14 @@ const Landing = () => {
           <div className="relative rounded-[2rem] border border-yellow-500/20 bg-zinc-900/80 p-8 shadow-2xl backdrop-blur sm:p-12">
             <div className="mb-8 flex h-20 w-20 items-center justify-center rounded-2xl bg-yellow-400/10 text-yellow-400">
               <Music2 size={40} />
-              <div className="mb-8 overflow-hidden rounded-2xl border border-yellow-400/20">
-                <img
-                  src={heroImage}
-                  alt="Freedom Dance Studio community"
-                  fetchPriority="high"
-                  className="h-64 w-full object-cover sm:h-80"
-                />
-              </div>
+            </div>
+            <div className="mb-8 overflow-hidden rounded-2xl border border-yellow-400/20">
+              <img
+                src={heroImage}
+                alt="Freedom Dance Studio community"
+                fetchPriority="high"
+                className="h-64 w-full object-cover sm:h-80"
+              />
             </div>
 
             <p className="text-sm font-semibold uppercase tracking-[0.3em] text-yellow-400">
@@ -160,21 +158,22 @@ const Landing = () => {
 
       {/* HIGHLIGHTS */}
 
-      <section className="border-y border-zinc-800 bg-zinc-900/50">
-        <div className="mx-auto grid max-w-7xl grid-cols-2 gap-6 px-6 py-10 text-center lg:grid-cols-4">
-          {[
-            ["FREE", "First beginner class"],
-            ["$15", "Regular group drop-in"],
-            ["2", "Studio rooms"],
-            ["All Levels", "Dance experience"],
-          ].map(([value, label]) => (
-            <div key={label}>
-              <h3 className="text-3xl font-black text-yellow-400">{value}</h3>
-              <p className="mt-2 text-sm text-zinc-400">{label}</p>
-            </div>
-          ))}
-        </div>
-      </section>
+      {/* UPCOMING EVENTS */}
+
+      <HomeUpcomingEvents />
+      <div className="mx-auto grid max-w-7xl grid-cols-2 gap-6 px-6 py-10 text-center lg:grid-cols-4">
+        {[
+          ["FREE", "First beginner class"],
+          ["$15", "Regular group drop-in"],
+          ["2", "Studio rooms"],
+          ["All Levels", "Dance experience"],
+        ].map(([value, label]) => (
+          <div key={label}>
+            <h3 className="text-3xl font-black text-yellow-400">{value}</h3>
+            <p className="mt-2 text-sm text-zinc-400">{label}</p>
+          </div>
+        ))}
+      </div>
 
       {/* DANCE STYLES */}
 
@@ -222,6 +221,9 @@ const Landing = () => {
           ))}
         </div>
       </section>
+
+      <HomeGallery />
+      <StudentTestimonials />
 
       {/* UPCOMING EVENTS */}
 

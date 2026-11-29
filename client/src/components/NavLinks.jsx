@@ -26,7 +26,7 @@ const mainLinks = [
   },
   {
     id: "events",
-    label: "Events",
+    label: "Upcoming Events",
     to: "/events",
     icon: PartyPopper,
   },
