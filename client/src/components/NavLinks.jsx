@@ -10,6 +10,7 @@ import {
   ChevronDown,
   Users,
   Camera,
+  Wallet,
 } from "lucide-react";
 
 const mainLinks = [
@@ -17,6 +18,12 @@ const mainLinks = [
   { label: "Classes", to: "/classes", icon: Music2 },
   { label: "Schedule", to: "/schedule", icon: CalendarDays },
   { label: "Events", to: "/events", icon: PartyPopper },
+  {
+    id: "pricing",
+    label: "Pricing",
+    to: "/pricing",
+    icon: Wallet,
+  },
 ];
 
 const moreLinks = [

@@ -40,6 +40,7 @@ import Rental from "./pages/public/Rental";
 import Gallery from "./pages/public/Gallery";
 import UpcomingEvents from "./pages/public/UpcomingEvents";
 import EventDetails from "./pages/public/EventDetails";
+import Pricing from "./pages/public/Pricing";
 
 // ======================================================
 // SHARED PAGES
@@ -286,6 +287,7 @@ function AppRoutes() {
           <Route path="/schedule/book" element={<BookClass />} />
           <Route path="/booking-success" element={<BookingSuccess />} />
           <Route path="/gallery" element={<Gallery />} />
+          <Route path="/pricing" element={<Pricing />} />
 
           {/* FREEDOM CLASSES */}
 

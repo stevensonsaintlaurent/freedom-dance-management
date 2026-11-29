@@ -17,6 +17,7 @@ import HomeGallery from "../../components/HomeGallery";
 import StudentTestimonials from "../../components/StudentTestimonials";
 import heroImage from "../../assets/recentClip1.jpeg";
 import HomeUpcomingEvents from "@/components/HomeUpcomingEvents";
+import HomePricing from "../../components/HomePricing";
 
 const danceStyles = [
   {
@@ -222,6 +223,8 @@ const Landing = () => {
           ))}
         </div>
       </section>
+
+      <HomePricing />
 
       <HomeGallery />
       <StudentTestimonials />
