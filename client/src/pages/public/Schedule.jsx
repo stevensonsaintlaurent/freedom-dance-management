@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
+import { independentInstructors } from "../../data/independentInstructors";
 import {
   CalendarDays,
   Clock3,
@@ -15,7 +16,7 @@ import {
 
 const API_URL =
   import.meta.env.VITE_WEEKLY_CLASSES_URL ||
-  "http://localhost:5000/api/weekly-classes";
+  "/api/weekly-classes";
 const DAYS = [
   "Monday",
   "Tuesday",
@@ -145,6 +146,103 @@ function normalize(raw) {
     priceCents,
   };
 }
+function independentStyle(title, category) {
+  const value = `${title} ${category}`.toLowerCase();
+
+  if (value.includes("reparto")) return "Reparto";
+  if (value.includes("afrodance")) return "AfroDance";
+  if (value.includes("reggaeton")) return "Reggaeton";
+  if (value.includes("hip-hop")) return "Hip-Hop";
+  if (value.includes("twerk")) return "Twerk";
+  if (value.includes("acting")) return "Acting";
+  if (value.includes("salsa")) return "Salsa";
+
+  return styleOf(title);
+}
+
+function getIndependentContact(instructor, activity) {
+  if (instructor.bookingUrl) {
+    return instructor.bookingUrl;
+  }
+
+  const phone = String(instructor.phone || "").replace(/\D/g, "");
+
+  if (phone) {
+    const message = encodeURIComponent(
+      `Hello ${instructor.name}! I would like more information about your ${activity.title} class on ${activity.day} at Freedom Dance Studio.`,
+    );
+
+    return `https://wa.me/${phone}?text=${message}`;
+  }
+
+  if (instructor.instagram) {
+    return instructor.instagram;
+  }
+
+  const message = encodeURIComponent(
+    `Hello Freedom Dance Studio! I would like information about ${activity.title} with ${instructor.name} on ${activity.day}.`,
+  );
+
+  return `https://wa.me/17257240962?text=${message}`;
+}
+
+function getIndependentSchedule() {
+  return independentInstructors
+    .filter((instructor) => instructor.isActive !== false)
+    .flatMap((instructor) =>
+      (instructor.classes || [])
+        .filter((activity) => activity.isActive !== false)
+        .map((activity) => {
+          const [startTime, endTime] = String(activity.time || "")
+            .split(/\s*[–—-]\s*/)
+            .map((value) => value.trim());
+
+          const start = minutes(startTime);
+          const end = minutes(endTime);
+
+          const duration =
+            start != null && end != null
+              ? (end - start + 1440) % 1440
+              : 0;
+
+          const normalized = normalize({
+            id: `independent-${activity.id}`,
+            title: activity.title,
+            day: activity.day,
+            startTime,
+            endTime,
+            durationMinutes: duration,
+            instructor: instructor.name,
+            image: instructor.image,
+            level: activity.level || "Ask instructor",
+            style: independentStyle(
+              activity.title,
+              activity.category || "",
+            ),
+            type: "independent",
+            price: activity.drop,
+            description: activity.description,
+          });
+
+          return {
+            ...normalized,
+            monthlyPrice: activity.monthly || null,
+            ageGroup: activity.ageGroup || null,
+            contactUrl: getIndependentContact(
+              instructor,
+              activity,
+            ),
+            contactLabel:
+              instructor.bookingUrl ||
+              instructor.phone ||
+              instructor.instagram
+                ? "Contact Instructor"
+                : "Ask Studio",
+          };
+        }),
+    );
+}
+
 function unpack(payload) {
   if (Array.isArray(payload)) return payload;
   for (const candidate of [
@@ -166,9 +264,23 @@ function priceLabel(value) {
 }
 export default function Schedule() {
   const navigate = useNavigate();
-  const [classes, setClasses] = useState([]);
+  const [freedomClasses, setClasses] = useState([]);
+
+  const independentClasses = useMemo(
+    () => getIndependentSchedule(),
+    [],
+  );
+
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
+
+  const classes = useMemo(
+    () => [
+      ...(error ? [] : freedomClasses),
+      ...independentClasses,
+    ],
+    [freedomClasses, independentClasses, error],
+  );
   const [retry, setRetry] = useState(0);
   const [day, setDay] = useState("All");
   const [type, setType] = useState("all");
@@ -186,7 +298,10 @@ export default function Schedule() {
       try {
         const res = await fetch(API_URL, { signal: controller.signal });
         if (!res.ok) throw new Error(`Schedule request failed (${res.status})`);
-        const result = unpack(await res.json()).map(normalize);
+        const result = unpack(await res.json())
+          .filter((item) => item.isActive !== false)
+          .map(normalize)
+          .filter((item) => item.type === "freedom");
         if (!controller.signal.aborted) {
           setClasses(result);
           setSelected((old) =>
@@ -194,8 +309,13 @@ export default function Schedule() {
           );
         }
       } catch (err) {
-        if (!controller.signal.aborted)
-          setError(err.message || "Unable to load the schedule");
+        if (!controller.signal.aborted) {
+          setClasses([]);
+          setSelected([]);
+          setError(
+            "Freedom classes are temporarily unavailable. Independent classes are still displayed.",
+          );
+        }
       } finally {
         if (!controller.signal.aborted) setLoading(false);
       }
@@ -239,12 +359,19 @@ export default function Schedule() {
     items: filtered.filter((c) => c.day.toLowerCase() === d.toLowerCase()),
   })).filter((g) => g.items.length);
   const selectedIds = new Set(selected.map((c) => c.id));
-  const toggle = (item) =>
+  const toggle = (item) => {
+    if (item.type !== "freedom" || loading || error) return;
+
     setSelected((old) =>
       old.some((c) => c.id === item.id)
         ? old.filter((c) => c.id !== item.id)
         : [...old, item],
     );
+  };
+
+  const bookableVisible = filtered.filter(
+    (item) => item.type === "freedom",
+  );
   const reset = () => {
     setDay("All");
     setType("all");
@@ -253,9 +380,13 @@ export default function Schedule() {
     setSearch("");
   };
   const toggleDay = () => {
-    const visible = filtered.filter(
+    if (loading || error) return;
+
+    const visible = bookableVisible.filter(
       (c) => c.day.toLowerCase() === day.toLowerCase(),
     );
+
+    if (!visible.length) return;
     const ids = new Set(visible.map((c) => c.id));
     setSelected((old) =>
       visible.every((c) => selectedIds.has(c.id))
@@ -265,9 +396,11 @@ export default function Schedule() {
   };
 
   const continueBooking = () => {
-    if (!selected.length) return;
+    if (!selected.length || loading || error) return;
 
-    const chosen = selected.map((c) => ({
+    const chosen = selected
+      .filter((c) => c.type === "freedom")
+      .map((c) => ({
       id: c.id,
       weeklyClassId: c.id,
 
@@ -290,6 +423,8 @@ export default function Schedule() {
       price: c.price,
       priceCents: c.priceCents,
     }));
+
+    if (!chosen.length) return;
 
     navigate("/schedule/book", {
       state: {
@@ -314,8 +449,9 @@ export default function Schedule() {
             <span className="text-amber-400">Book your next class.</span>
           </h1>
           <p className="mt-5 max-w-2xl text-zinc-400">
-            Explore live weekly classes, see exact start and end times, and
-            select multiple classes together.
+            Discover Freedom Dance Studio classes and independent instructors.
+            Find your favorite style, explore weekly schedules, and reserve
+            your next class.
           </p>
           <a
             href="#weekly-classes"
@@ -335,7 +471,8 @@ export default function Schedule() {
           </p>
           <h2 className="mt-2 text-3xl font-black">Weekly class schedule</h2>
           <p className="mt-2 text-zinc-400">
-            Choose a class, or select several and continue together.
+            Reserve Freedom classes together or contact independent
+            instructors directly for their classes.
           </p>
         </div>
         <div className="mb-5 grid gap-3 sm:grid-cols-3">
@@ -467,7 +604,7 @@ export default function Schedule() {
             <RefreshCw className="mx-auto mb-3 animate-spin text-amber-400" />
             Loading classes...
           </div>
-        ) : !error && !filtered.length ? (
+        ) : !filtered.length ? (
           <div className="rounded-2xl border border-dashed border-white/15 p-12 text-center">
             <p className="font-bold">No classes match your filters.</p>
             <button onClick={reset} className="mt-4 font-bold text-amber-400">
@@ -475,20 +612,20 @@ export default function Schedule() {
             </button>
           </div>
         ) : null}
-        {!loading && !error && day !== "All" && filtered.length > 0 && (
+        {!loading && !error && day !== "All" && bookableVisible.length > 0 && (
           <div className="mb-5 flex justify-end">
             <button
               type="button"
               onClick={toggleDay}
               className={`${buttonClass} border-amber-400/40 text-amber-400`}
             >
-              {filtered.every((c) => selectedIds.has(c.id))
-                ? "Remove visible classes"
-                : `Select all visible ${day} classes`}
+              {bookableVisible.every((c) => selectedIds.has(c.id))
+                ? "Remove visible Freedom classes"
+                : `Select all ${day} Freedom classes`}
             </button>
           </div>
         )}
-        {!loading && !error && (
+        {!loading && (
           <div className="space-y-9">
             {grouped.map((group) => (
               <section key={group.day}>
@@ -501,7 +638,9 @@ export default function Schedule() {
                 </div>
                 <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
                   {group.items.map((item) => {
-                    const chosen = selectedIds.has(item.id);
+                    const isIndependent = item.type === "independent";
+                    const chosen =
+                      !isIndependent && selectedIds.has(item.id);
                     return (
                       <article
                         key={item.id}
@@ -514,7 +653,9 @@ export default function Schedule() {
                               : "Freedom class"}
                           </span>
                           <span className="font-black text-amber-400">
-                            {priceLabel(item.price)}
+                            {isIndependent && item.price == null
+                              ? "Ask instructor"
+                              : priceLabel(item.price)}
                           </span>
                         </div>
                         <h4 className="mt-5 text-xl font-black">
@@ -523,12 +664,27 @@ export default function Schedule() {
                         <span className="mt-2 self-start rounded-full bg-white/10 px-3 py-1 text-xs text-zinc-300">
                           {item.level}
                         </span>
+
+                        {item.ageGroup && (
+                          <span className="mt-2 self-start rounded-full border border-white/10 px-3 py-1 text-xs text-zinc-300">
+                            Ages {item.ageGroup}
+                          </span>
+                        )}
+
+                        {item.monthlyPrice && (
+                          <p className="mt-3 text-sm font-semibold text-amber-400">
+                            {item.monthlyPrice} / month
+                          </p>
+                        )}
                         <div className="mt-5 rounded-xl border border-amber-400/20 bg-amber-400/5 p-4">
                           <p className="flex items-center gap-2 text-xs font-bold uppercase tracking-widest text-zinc-400">
                             <Clock3 size={15} /> Class time
                           </p>
                           <p className="mt-2 text-lg font-black">
-                            {clock(item.start)} – {clock(item.end)}
+                            {clock(item.start)}
+                            {item.end != null
+                              ? ` – ${clock(item.end)}`
+                              : ""}
                           </p>
                           <span className="mt-3 inline-flex items-center gap-2 rounded-lg bg-amber-400 px-3 py-1.5 text-sm font-extrabold text-zinc-950">
                             <Clock3 size={15} />
@@ -557,6 +713,24 @@ export default function Schedule() {
                             {item.description}
                           </p>
                         )}
+                        {isIndependent ? (
+                          <div className="mt-auto pt-6">
+                            <p className="mb-3 text-xs leading-relaxed text-zinc-500">
+                              Independent registration and pricing.
+                              Freedom memberships do not apply.
+                            </p>
+
+                            <a
+                              href={item.contactUrl}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              className="flex min-h-12 w-full items-center justify-center gap-2 rounded-xl border border-amber-400/40 bg-amber-400/5 px-4 py-3 text-sm font-bold text-amber-400 transition-colors hover:bg-amber-400/15 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400"
+                            >
+                              {item.contactLabel}
+                              <ArrowRight size={17} />
+                            </a>
+                          </div>
+                        ) : (
                         <button
                           type="button"
                           onClick={() => toggle(item)}
@@ -573,6 +747,7 @@ export default function Schedule() {
                             </>
                           )}
                         </button>
+                        )}
                       </article>
                     );
                   })}
@@ -581,15 +756,16 @@ export default function Schedule() {
             ))}
           </div>
         )}
-        <div className="sticky bottom-3 z-20 mt-10 rounded-2xl border border-amber-400/30 bg-zinc-900/95 p-5 shadow-2xl backdrop-blur-lg">
+        {selected.length > 0 && (
+        <div className="sticky bottom-3 z-20 mt-10 rounded-2xl border border-amber-400/30 bg-zinc-900/95 p-4 shadow-2xl backdrop-blur-lg sm:p-5">
           <div className="flex flex-col gap-4 lg:flex-row lg:items-center lg:justify-between">
             <div>
               <h3 className="font-black">
-                Your selected classes{" "}
+                Your selected Freedom classes{" "}
                 <span className="text-amber-400">({selected.length})</span>
               </h3>
               <p className="text-xs text-zinc-400">
-                Choose one or more classes, then continue to checkout.
+                Continue to reserve your selected Freedom classes.
               </p>
               {selected.length > 0 && (
                 <div className="mt-3 flex max-h-24 flex-wrap gap-2 overflow-y-auto">
@@ -620,7 +796,7 @@ export default function Schedule() {
               <button
                 type="button"
                 onClick={continueBooking}
-                disabled={!selected.length}
+                disabled={!selected.length || loading || !!error}
                 className="flex flex-1 items-center justify-center gap-2 rounded-xl bg-amber-400 px-5 py-3 font-bold text-zinc-950 disabled:cursor-not-allowed disabled:opacity-40 lg:flex-none"
               >
                 Continue with {selected.length}{" "}
@@ -630,7 +806,9 @@ export default function Schedule() {
             </div>
           </div>
         </div>
-        <div className="mt-14 rounded-2xl border border-white/10 bg-zinc-900 p-8 text-center">
+        )}
+
+        <div className="mt-14 rounded-2xl border border-white/10 bg-zinc-900 p-5 text-center sm:p-8">
           <h2 className="text-2xl font-black">More ways to dance</h2>
           <p className="mt-3 text-zinc-400">
             Explore our independent instructors, upcoming events, and studio
@@ -656,3 +834,4 @@ export default function Schedule() {
     </main>
   );
 }
+

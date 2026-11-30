@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import { Link, useLocation, useNavigate } from "react-router-dom";
 
 import {
@@ -22,6 +22,35 @@ import NotificationBell from "./notifications/NotificationBell";
 import { useAuth } from "../auth/AuthContext";
 
 // ==========================================
+// SHARED STYLES
+// ==========================================
+
+const focusStyle =
+  "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400";
+
+const goldButton = `
+  inline-flex min-h-11 shrink-0 items-center justify-center
+  gap-2 whitespace-nowrap rounded-xl bg-amber-400
+  px-4 py-2.5 text-sm font-bold text-zinc-950
+  transition-colors hover:bg-amber-300 ${focusStyle}
+`;
+
+const menuLink = `
+  flex min-h-11 w-full items-center gap-3 rounded-lg
+  px-3 py-2.5 text-sm font-medium text-zinc-300
+  transition-colors hover:bg-white/5 hover:text-white
+  ${focusStyle}
+`;
+
+const signOutStyle = `
+  flex min-h-11 w-full items-center gap-3 rounded-lg
+  px-3 py-2.5 text-left text-sm font-medium
+  text-red-400 transition-colors hover:bg-red-500/10
+  disabled:cursor-not-allowed disabled:opacity-50
+  ${focusStyle}
+`;
+
+// ==========================================
 // BRAND LOGO
 // ==========================================
 
@@ -33,54 +62,32 @@ function BrandLogo({ onNavigate }) {
       to="/"
       onClick={onNavigate}
       aria-label="Freedom Dance Studio — Home"
-      className="group flex shrink-0 items-center gap-2.5"
+      className={`group flex min-w-0 items-center gap-2 rounded-lg ${focusStyle}`}
     >
       {!imageError ? (
         <img
           src="/branding/freedom-icon.png"
-          alt="Freedom Dance Studio"
-          width={56}
-          height={56}
+          alt=""
+          width={48}
+          height={48}
           onError={() => setImageError(true)}
-          className="
-            size-12 shrink-0 object-contain
-            transition-transform duration-300
-            group-hover:scale-105 sm:size-14
-          "
+          className="size-10 shrink-0 object-contain transition-transform group-hover:scale-105 sm:size-12"
         />
       ) : (
-        <div
+        <span
           aria-hidden="true"
-          className="
-            flex size-12 shrink-0 items-center
-            justify-center rounded-xl
-            border border-amber-500/30
-            bg-amber-500/10 text-2xl
-            font-black text-amber-400
-          "
+          className="flex size-10 shrink-0 items-center justify-center rounded-xl border border-amber-500/30 bg-amber-500/10 text-xl font-black text-amber-400 sm:size-12"
         >
           F
-        </div>
+        </span>
       )}
 
-      <div aria-hidden="true" className="flex flex-col">
-        <span
-          className="
-            text-sm font-black leading-tight
-            tracking-wider text-amber-400
-            sm:text-lg
-          "
-        >
+      <div aria-hidden="true" className="min-w-0">
+        <span className="block text-sm font-black leading-tight tracking-wider text-amber-400 sm:text-base">
           FREEDOM
         </span>
 
-        <span
-          className="
-            mt-1 text-[8px] font-semibold
-            tracking-[0.25em] text-zinc-300
-            sm:text-[10px]
-          "
-        >
+        <span className="mt-0.5 block text-[8px] font-semibold tracking-[0.18em] text-zinc-300 sm:text-[10px]">
           DANCE STUDIO
         </span>
       </div>
@@ -89,7 +96,117 @@ function BrandLogo({ onNavigate }) {
 }
 
 // ==========================================
-// NAVBAR
+// BOOKING BUTTON
+// ==========================================
+
+function BookingButton({ onNavigate, className = "" }) {
+  return (
+    <Link
+      to="/schedule"
+      onClick={onNavigate}
+      className={`${goldButton} ${className}`}
+    >
+      <CalendarCheck aria-hidden="true" className="size-4" />
+      Book a Class
+    </Link>
+  );
+}
+
+// ==========================================
+// GUEST ACTIONS
+// ==========================================
+
+function GuestActions({ mobile = false, onNavigate }) {
+  return (
+    <div
+      className={mobile ? "grid grid-cols-2 gap-2" : "flex items-center gap-2"}
+    >
+      <Link
+        to="/login"
+        onClick={onNavigate}
+        className={`flex min-h-11 items-center justify-center gap-2 rounded-xl border border-zinc-800 px-3 py-2 text-sm font-medium text-zinc-300 transition hover:bg-white/5 hover:text-white ${focusStyle}`}
+      >
+        <LogIn aria-hidden="true" className="size-4 shrink-0" />
+        Sign In
+      </Link>
+
+      {mobile && (
+        <Link
+          to="/register"
+          onClick={onNavigate}
+          className={`flex min-h-11 items-center justify-center gap-2 rounded-xl border border-amber-500/30 px-3 py-2 text-sm font-medium text-amber-400 transition hover:bg-amber-500/10 ${focusStyle}`}
+        >
+          <UserPlus aria-hidden="true" className="size-4 shrink-0" />
+          Register
+        </Link>
+      )}
+    </div>
+  );
+}
+
+// ==========================================
+// ACCOUNT CONTENT
+// ==========================================
+
+function AccountContent({
+  user,
+  userName,
+  initials,
+  role,
+  dashboardLinks,
+  signingOut,
+  onNavigate,
+  onSignOut,
+}) {
+  return (
+    <>
+      <div className="flex min-w-0 items-center gap-3 border-b border-zinc-800 px-3 py-4">
+        <span className="flex size-10 shrink-0 items-center justify-center rounded-full bg-amber-500/15 text-sm font-bold text-amber-400">
+          {initials}
+        </span>
+
+        <div className="min-w-0 flex-1">
+          <p className="break-words text-sm font-semibold text-white">
+            {userName}
+          </p>
+
+          <p className="mt-1 truncate text-xs text-zinc-400">{user?.email}</p>
+
+          <p className="mt-1 text-xs font-medium text-amber-400">{role}</p>
+        </div>
+      </div>
+
+      <div className="space-y-1 py-2">
+        {dashboardLinks.map(({ id, label, to, icon: Icon }) => (
+          <Link key={id} to={to} onClick={onNavigate} className={menuLink}>
+            <Icon
+              aria-hidden="true"
+              className="size-4 shrink-0 text-amber-400"
+            />
+
+            <span className="min-w-0 break-words">{label}</span>
+          </Link>
+        ))}
+      </div>
+
+      <div className="border-t border-zinc-800 pt-2">
+        <button
+          type="button"
+          disabled={signingOut}
+          onClick={onSignOut}
+          className={signOutStyle}
+        >
+          <LogOut aria-hidden="true" className="size-4 shrink-0" />
+
+          {signingOut ? "Signing out..." : "Sign Out"}
+        </button>
+      </div>
+    </>
+  );
+}
+
+// ==========================================
+// MAIN NAVBAR
 // ==========================================
 
 export default function Navbar() {
@@ -107,8 +224,11 @@ export default function Navbar() {
   const mobileButtonRef = useRef(null);
   const signingOutRef = useRef(false);
 
+  const accountMenuId = useId();
+  const mobileMenuId = useId();
+
   // ==========================================
-  // USER ROLES
+  // USER INFORMATION
   // ==========================================
 
   const role = String(user?.role || "").toUpperCase();
@@ -122,132 +242,19 @@ export default function Navbar() {
     user?.name ||
     "My Account";
 
-  // ==========================================
-  // CLOSE MENUS ON NAVIGATION
-  // ==========================================
-
-  const closeMenus = () => {
-    setMobileOpen(false);
-    setAccountOpen(false);
-  };
-
-  useEffect(() => {
-    setMobileOpen(false);
-    setAccountOpen(false);
-  }, [location.pathname]);
-
-  // ==========================================
-  // ACCOUNT OUTSIDE CLICK
-  // ==========================================
-
-  useEffect(() => {
-    if (!accountOpen) return;
-
-    const handleOutsideClick = (event) => {
-      if (accountRef.current && !accountRef.current.contains(event.target)) {
-        setAccountOpen(false);
-      }
-    };
-
-    document.addEventListener("pointerdown", handleOutsideClick);
-
-    return () => {
-      document.removeEventListener("pointerdown", handleOutsideClick);
-    };
-  }, [accountOpen]);
-
-  // ==========================================
-  // KEYBOARD ACCESSIBILITY
-  // ==========================================
-
-  useEffect(() => {
-    const handleEscape = (event) => {
-      if (event.key !== "Escape") return;
-
-      if (accountOpen) {
-        setAccountOpen(false);
-        accountButtonRef.current?.focus();
-      }
-
-      if (mobileOpen) {
-        setMobileOpen(false);
-        mobileButtonRef.current?.focus();
-      }
-    };
-
-    document.addEventListener("keydown", handleEscape);
-
-    return () => {
-      document.removeEventListener("keydown", handleEscape);
-    };
-  }, [accountOpen, mobileOpen]);
-
-  // ==========================================
-  // RESPONSIVE MENU RESET
-  // ==========================================
-
-  useEffect(() => {
-    const media = window.matchMedia("(min-width: 1280px)");
-
-    const handleResize = () => {
-      setMobileOpen(false);
-      setAccountOpen(false);
-    };
-
-    media.addEventListener("change", handleResize);
-
-    return () => {
-      media.removeEventListener("change", handleResize);
-    };
-  }, []);
-
-  // ==========================================
-  // SIGN OUT
-  // ==========================================
-
-  const handleSignOut = async () => {
-    if (signingOutRef.current) return;
-
-    signingOutRef.current = true;
-    setSigningOut(true);
-
-    try {
-      await signOut();
-
-      closeMenus();
-
-      navigate("/login", { replace: true });
-    } catch (error) {
-      console.error("Sign out failed:", error);
-
-      alert("Unable to sign out. Please try again.");
-    } finally {
-      signingOutRef.current = false;
-      setSigningOut(false);
-    }
-  };
-
-  // ==========================================
-  // USER INITIALS
-  // ==========================================
-
-  const getInitials = () => {
-    if (!user) return "FD";
-
-    const name =
-      [user.firstName, user.lastName].filter(Boolean).join(" ") ||
-      user.name ||
-      user.email ||
-      "FD";
-
-    return name
+  const initials =
+    (
+      [user?.firstName, user?.lastName].filter(Boolean).join(" ") ||
+      user?.name ||
+      user?.email ||
+      "FD"
+    )
       .split(" ")
       .filter(Boolean)
       .map((part) => part[0])
       .slice(0, 2)
       .join("")
-      .toUpperCase();
-  };
+      .toUpperCase() || "FD";
 
   // ==========================================
   // DASHBOARD LINKS
@@ -301,68 +308,129 @@ export default function Navbar() {
   }
 
   // ==========================================
-  // SHARED STYLES
+  // MENU MANAGEMENT
   // ==========================================
 
-  const goldButton = `
-    inline-flex shrink-0 items-center justify-center gap-2
-    whitespace-nowrap rounded-xl bg-amber-400
-    px-4 py-2.5 text-sm font-bold text-zinc-950
-    transition-colors hover:bg-amber-300
-    focus-visible:outline-none
-    focus-visible:ring-2 focus-visible:ring-amber-400
-  `;
+  const closeMenus = () => {
+    setMobileOpen(false);
+    setAccountOpen(false);
+  };
 
-  const menuLink = `
-    flex w-full items-center gap-3 rounded-lg
-    px-3 py-2.5 text-sm font-medium text-zinc-300
-    transition-colors hover:bg-white/5 hover:text-white
-    focus-visible:outline-none
-    focus-visible:ring-2 focus-visible:ring-amber-400
-  `;
+  useEffect(() => {
+    setMobileOpen(false);
+    setAccountOpen(false);
+  }, [location.pathname]);
 
-  const signOutStyle = `
-    flex w-full items-center gap-3 rounded-lg
-    px-3 py-2.5 text-left text-sm font-medium
-    text-red-400 transition-colors hover:bg-red-500/10
-    disabled:cursor-not-allowed disabled:opacity-50
-  `;
+  useEffect(() => {
+    if (!accountOpen) return;
+
+    const handleOutsideClick = (event) => {
+      if (accountRef.current && !accountRef.current.contains(event.target)) {
+        setAccountOpen(false);
+      }
+    };
+
+    document.addEventListener("pointerdown", handleOutsideClick);
+
+    return () => {
+      document.removeEventListener("pointerdown", handleOutsideClick);
+    };
+  }, [accountOpen]);
+
+  useEffect(() => {
+    const handleEscape = (event) => {
+      if (event.key !== "Escape") return;
+
+      if (accountOpen) {
+        setAccountOpen(false);
+        accountButtonRef.current?.focus();
+      } else if (mobileOpen) {
+        setMobileOpen(false);
+        mobileButtonRef.current?.focus();
+      }
+    };
+
+    document.addEventListener("keydown", handleEscape);
+
+    return () => {
+      document.removeEventListener("keydown", handleEscape);
+    };
+  }, [accountOpen, mobileOpen]);
+
+  // Reset menus when switching between desktop
+  // and mobile/tablet layouts.
+
+  useEffect(() => {
+    const media = window.matchMedia("(min-width: 1280px)");
+
+    const handleResize = () => {
+      setMobileOpen(false);
+      setAccountOpen(false);
+    };
+
+    media.addEventListener("change", handleResize);
+
+    return () => {
+      media.removeEventListener("change", handleResize);
+    };
+  }, []);
+
+  // ==========================================
+  // SIGN OUT
+  // ==========================================
+
+  const handleSignOut = async () => {
+    if (signingOutRef.current) return;
+
+    signingOutRef.current = true;
+    setSigningOut(true);
+
+    try {
+      await signOut();
+
+      closeMenus();
+
+      navigate("/login", { replace: true });
+    } catch (error) {
+      console.error("Sign out failed:", error);
+
+      alert("Unable to sign out. Please try again.");
+    } finally {
+      signingOutRef.current = false;
+      setSigningOut(false);
+    }
+  };
+
+  const accountProps = {
+    user,
+    userName,
+    initials,
+    role,
+    dashboardLinks,
+    signingOut,
+    onNavigate: closeMenus,
+    onSignOut: handleSignOut,
+  };
 
   // ==========================================
   // RENDER
   // ==========================================
 
   return (
-    <header
-      className="
-        sticky top-0 z-50 w-full
-        border-b border-amber-500/15
-        bg-zinc-950/95 text-white
-        shadow-lg shadow-black/10 backdrop-blur-xl
-      "
-    >
-      <div
-        className="
-          mx-auto flex h-20 max-w-7xl
-          items-center justify-between
-          gap-3 px-4 sm:px-6 xl:px-8
-        "
-      >
-        {/* BRAND LOGO */}
+    <header className="sticky top-0 z-50 w-full border-b border-amber-500/15 bg-zinc-950/95 text-white shadow-lg shadow-black/10 backdrop-blur-xl">
+      {/* MAIN HEADER */}
 
+      <div className="mx-auto flex h-16 max-w-7xl items-center justify-between gap-2 px-3 sm:h-20 sm:gap-4 sm:px-6 xl:px-8">
         <BrandLogo onNavigate={closeMenus} />
 
         {/* DESKTOP NAVIGATION */}
 
-        <NavLinks />
+        <NavLinks onNavigate={closeMenus} />
 
         {/* DESKTOP ACTIONS */}
 
         <div className="hidden shrink-0 items-center gap-2 xl:flex">
-          <Link to="/schedule" className={goldButton}>
-            <CalendarCheck className="size-4" />
-            Book a Class
-          </Link>
+          <BookingButton onNavigate={closeMenus} />
 
           {user && <NotificationBell />}
 
@@ -371,277 +439,94 @@ export default function Navbar() {
               <button
                 ref={accountButtonRef}
                 type="button"
-                onClick={() => setAccountOpen((open) => !open)}
                 aria-label="Account menu"
                 aria-expanded={accountOpen}
-                aria-controls="desktop-account-menu"
-                className="
-                  flex items-center gap-2 rounded-full
-                  border border-white/10 px-2 py-1
-                  transition-colors hover:bg-white/10
-                "
+                aria-controls={accountMenuId}
+                onClick={() => setAccountOpen((open) => !open)}
+                className={`flex min-h-11 items-center gap-1.5 rounded-full border border-zinc-800 p-1.5 transition hover:bg-white/5 ${focusStyle}`}
               >
-                <span
-                  className="
-                    flex size-9 items-center justify-center
-                    rounded-full bg-amber-500/15
-                    text-sm font-bold text-amber-400
-                  "
-                >
-                  {getInitials()}
+                <span className="flex size-8 items-center justify-center rounded-full bg-amber-500/15 text-sm font-bold text-amber-400">
+                  {initials}
                 </span>
 
                 <ChevronDown
+                  aria-hidden="true"
                   className={`size-4 text-zinc-400 transition-transform ${
                     accountOpen ? "rotate-180" : ""
                   }`}
                 />
               </button>
 
-              {/* ACCOUNT DROPDOWN */}
-
               <div
-                id="desktop-account-menu"
+                id={accountMenuId}
                 hidden={!accountOpen}
                 className="absolute right-0 top-full z-50 w-64 pt-3"
               >
-                <div
-                  className="
-                    rounded-2xl border border-amber-500/20
-                    bg-zinc-900 p-2 shadow-2xl
-                  "
-                >
-                  <div className="border-b border-white/10 px-3 py-3">
-                    <p className="text-sm font-semibold text-white">
-                      {userName}
-                    </p>
-
-                    <p className="mt-1 truncate text-xs text-zinc-400">
-                      {user.email}
-                    </p>
-
-                    <p className="mt-2 text-xs font-semibold text-amber-400">
-                      {role}
-                    </p>
-                  </div>
-
-                  <div className="space-y-1 py-2">
-                    {dashboardLinks.map(({ id, label, to, icon: Icon }) => (
-                      <Link
-                        key={id}
-                        to={to}
-                        onClick={closeMenus}
-                        className={menuLink}
-                      >
-                        <Icon className="size-4 shrink-0 text-amber-400" />
-                        {label}
-                      </Link>
-                    ))}
-                  </div>
-
-                  <div className="border-t border-white/10 pt-2">
-                    <button
-                      type="button"
-                      disabled={signingOut}
-                      onClick={handleSignOut}
-                      className={signOutStyle}
-                    >
-                      <LogOut className="size-4" />
-
-                      {signingOut ? "Signing out..." : "Sign Out"}
-                    </button>
-                  </div>
+                <div className="max-h-[calc(100dvh-100px)] overflow-y-auto rounded-xl border border-zinc-800 bg-zinc-950 p-2 shadow-2xl">
+                  <AccountContent {...accountProps} />
                 </div>
               </div>
             </div>
           ) : (
-            <>
-              <Link
-                to="/login"
-                className="
-                  inline-flex items-center gap-1.5
-                  whitespace-nowrap rounded-lg px-2 py-2
-                  text-sm font-medium text-zinc-300
-                  transition-colors hover:bg-white/5
-                  hover:text-white
-                "
-              >
-                <LogIn className="size-4" />
-                Sign In
-              </Link>
-
-              <Link
-                to="/register"
-                className="
-                  inline-flex items-center gap-1.5
-                  whitespace-nowrap rounded-lg
-                  border border-amber-500/30 px-3 py-2
-                  text-sm font-medium text-amber-400
-                  transition-colors hover:bg-amber-500/10
-                "
-              >
-                <UserPlus className="size-4" />
-                Register
-              </Link>
-            </>
+            <GuestActions onNavigate={closeMenus} />
           )}
         </div>
 
         {/* MOBILE AND TABLET ACTIONS */}
 
-        <div className="flex shrink-0 items-center gap-2 xl:hidden">
-          <Link
-            to="/schedule"
-            onClick={closeMenus}
-            className={`${goldButton} hidden sm:inline-flex`}
-          >
-            <CalendarCheck className="size-4" />
-            Book a Class
-          </Link>
+        <div className="flex shrink-0 items-center gap-1.5 sm:gap-3 xl:hidden">
+          <BookingButton
+            onNavigate={closeMenus}
+            className="hidden sm:inline-flex"
+          />
 
           {user && <NotificationBell />}
 
           <button
             ref={mobileButtonRef}
             type="button"
-            onClick={() => setMobileOpen((open) => !open)}
+            onClick={() => {
+              setAccountOpen(false);
+              setMobileOpen((open) => !open);
+            }}
             aria-label={
               mobileOpen ? "Close navigation menu" : "Open navigation menu"
             }
             aria-expanded={mobileOpen}
-            aria-controls="mobile-navigation"
-            className="
-              inline-flex size-10 items-center
-              justify-center rounded-xl
-              border border-white/10
-              text-white transition-colors
-              hover:border-amber-500/30
-              hover:bg-amber-500/10
-            "
+            aria-controls={mobileMenuId}
+            className={`inline-flex size-11 shrink-0 items-center justify-center rounded-xl border border-zinc-800 text-white transition hover:border-amber-500/30 hover:bg-amber-500/10 ${focusStyle}`}
           >
             {mobileOpen ? (
-              <X className="size-6" />
+              <X aria-hidden="true" className="size-6" />
             ) : (
-              <Menu className="size-6" />
+              <Menu aria-hidden="true" className="size-6" />
             )}
           </button>
         </div>
       </div>
 
-      {/* MOBILE NAVIGATION */}
+      {/* MOBILE AND TABLET NAVIGATION */}
 
       <div
-        id="mobile-navigation"
+        id={mobileMenuId}
         hidden={!mobileOpen}
-        className="
-          max-h-[calc(100dvh-80px)]
-          overflow-y-auto border-t border-white/10
-          bg-zinc-950 px-4 py-5 xl:hidden
-        "
+        className="max-h-[calc(100dvh-64px)] overflow-y-auto overscroll-contain border-t border-zinc-800 bg-zinc-950 px-3 py-4 sm:max-h-[calc(100dvh-80px)] sm:px-6 xl:hidden"
       >
         {mobileOpen && (
           <div className="mx-auto max-w-xl space-y-4">
             <NavLinks mobileMenu onNavigate={closeMenus} />
 
-            {/* MOBILE BOOKING BUTTON */}
-
-            <div className="border-t border-white/10 pt-4">
-              <Link
-                to="/schedule"
-                onClick={closeMenus}
-                className={`${goldButton} w-full`}
-              >
-                <CalendarCheck className="size-4" />
-                Book a Class
-              </Link>
+            <div className="border-t border-zinc-800 pt-4">
+              <BookingButton onNavigate={closeMenus} className="w-full" />
             </div>
 
-            {/* MOBILE ACCOUNT */}
-
-            {user ? (
-              <div className="space-y-1 border-t border-white/10 pt-4">
-                <div className="flex items-center gap-3 px-3 pb-4">
-                  <span
-                    className="
-                      flex size-11 shrink-0 items-center
-                      justify-center rounded-full
-                      bg-amber-500/15 font-bold text-amber-400
-                    "
-                  >
-                    {getInitials()}
-                  </span>
-
-                  <div className="min-w-0">
-                    <p className="text-sm font-semibold text-white">
-                      {userName}
-                    </p>
-
-                    <p className="mt-1 truncate text-xs text-zinc-400">
-                      {user.email}
-                    </p>
-
-                    <p className="mt-1 text-xs font-semibold text-amber-400">
-                      {role}
-                    </p>
-                  </div>
-                </div>
-
-                {dashboardLinks.map(({ id, label, to, icon: Icon }) => (
-                  <Link
-                    key={id}
-                    to={to}
-                    onClick={closeMenus}
-                    className={menuLink}
-                  >
-                    <Icon className="size-4 shrink-0 text-amber-400" />
-                    {label}
-                  </Link>
-                ))}
-
-                <button
-                  type="button"
-                  disabled={signingOut}
-                  onClick={handleSignOut}
-                  className={signOutStyle}
-                >
-                  <LogOut className="size-4" />
-
-                  {signingOut ? "Signing out..." : "Sign Out"}
-                </button>
-              </div>
-            ) : (
-              <div className="grid grid-cols-2 gap-3 border-t border-white/10 pt-4">
-                <Link
-                  to="/login"
-                  onClick={closeMenus}
-                  className="
-                    flex items-center justify-center gap-2
-                    rounded-xl border border-white/10
-                    px-3 py-3 text-sm font-medium
-                    text-white transition-colors
-                    hover:bg-white/5
-                  "
-                >
-                  <LogIn className="size-4" />
-                  Sign In
-                </Link>
-
-                <Link
-                  to="/register"
-                  onClick={closeMenus}
-                  className="
-                    flex items-center justify-center gap-2
-                    rounded-xl border border-amber-500/30
-                    px-3 py-3 text-sm font-medium
-                    text-amber-400 transition-colors
-                    hover:bg-amber-500/10
-                  "
-                >
-                  <UserPlus className="size-4" />
-                  Register
-                </Link>
-              </div>
-            )}
+            <div className="border-t border-zinc-800 pt-3">
+              {user ? (
+                <AccountContent {...accountProps} />
+              ) : (
+                <GuestActions mobile onNavigate={closeMenus} />
+              )}
+            </div>
           </div>
         )}
       </div>

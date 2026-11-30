@@ -845,9 +845,11 @@ const EventDetails = () => {
 
   return (
     <main className="min-h-screen bg-[#09090b] text-white">
+      <SEO {...eventSEO} />
+
       {/* ================================================
-          BREADCRUMB
-      ================================================ */}
+        BREADCRUMB
+    ================================================ */}
 
       <div className="mx-auto max-w-7xl px-6 py-7">
         <Link

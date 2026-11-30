@@ -3,7 +3,6 @@ import { NavLink, useLocation } from "react-router-dom";
 
 import {
   Home,
-  Music2,
   CalendarDays,
   Building2,
   PartyPopper,
@@ -13,45 +12,56 @@ import {
   Wallet,
   GraduationCap,
   MessageSquare,
+  Ellipsis,
 } from "lucide-react";
 
-const mainLinks = [
-  { label: "Home", to: "/", icon: Home },
-  { label: "Classes", to: "/classes", icon: Music2 },
-  { label: "Schedule", to: "/schedule", icon: CalendarDays },
-  { label: "Events", to: "/events", icon: PartyPopper },
-  {
-    id: "pricing",
-    label: "Pricing",
-    to: "/pricing",
-    icon: Wallet,
-  },
-  {
-    id: "instructors",
-    label: "Instructors",
-    to: "/instructors",
-    icon: GraduationCap,
-  },
-];
+// PRIMARY NAVIGATION
 
-const moreLinks = [
+const mainLinks = [
   {
-    label: "Gallery",
-    to: "/gallery",
-    icon: Camera,
-    description: "Explore our dance community",
+    label: "Home",
+    to: "/",
+    icon: Home,
+  },
+  {
+    label: "Events",
+    to: "/events",
+    icon: PartyPopper,
+  },
+  {
+    label: "Schedule",
+    to: "/schedule",
+    icon: CalendarDays,
   },
   {
     label: "Studio Rental",
     to: "/rental",
     icon: Building2,
-    description: "Rent our professional dance space",
+  },
+];
+
+// SECONDARY NAVIGATION
+
+const moreLinks = [
+  {
+    label: "Pricing & Memberships",
+    to: "/pricing",
+    icon: Wallet,
   },
   {
-    label: "Independent Instructors",
+    label: "Our Instructors",
+    to: "/instructors",
+    icon: GraduationCap,
+  },
+  {
+    label: "Independent Classes",
     to: "/independent",
     icon: Users,
-    description: "Discover more instructors and classes",
+  },
+  {
+    label: "Gallery",
+    to: "/gallery",
+    icon: Camera,
   },
   {
     label: "Testimonials",
@@ -65,6 +75,7 @@ export default function NavLinks({
   onNavigate = () => {},
 }) {
   const location = useLocation();
+
   const [moreOpen, setMoreOpen] = useState(false);
 
   const dropdownRef = useRef(null);
@@ -76,9 +87,13 @@ export default function NavLinks({
       location.pathname === to || location.pathname.startsWith(`${to}/`),
   );
 
+  // CLOSE MENU WHEN ROUTE CHANGES
+
   useEffect(() => {
     setMoreOpen(false);
   }, [location.pathname]);
+
+  // OUTSIDE CLICK AND KEYBOARD SUPPORT
 
   useEffect(() => {
     if (!moreOpen) return;
@@ -97,10 +112,12 @@ export default function NavLinks({
     };
 
     document.addEventListener("pointerdown", handleOutsideClick);
+
     document.addEventListener("keydown", handleEscape);
 
     return () => {
       document.removeEventListener("pointerdown", handleOutsideClick);
+
       document.removeEventListener("keydown", handleEscape);
     };
   }, [moreOpen]);
@@ -110,6 +127,8 @@ export default function NavLinks({
     onNavigate();
   };
 
+  // SHARED STYLING
+
   const activeStyle = "bg-amber-500/10 text-amber-400";
 
   const inactiveStyle = "text-zinc-300 hover:bg-white/5 hover:text-white";
@@ -118,9 +137,11 @@ export default function NavLinks({
     "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400";
 
   const baseStyle = mobileMenu
-    ? `flex w-full items-center gap-3 rounded-xl px-4 py-3
-       text-sm font-semibold transition-colors ${focusStyle}`
-    : `inline-flex shrink-0 items-center gap-1 whitespace-nowrap
+    ? `flex min-h-12 w-full items-center gap-3
+       rounded-xl px-4 py-3 text-sm font-medium
+       transition-colors ${focusStyle}`
+    : `inline-flex min-h-10 shrink-0 items-center
+       justify-center gap-1.5 whitespace-nowrap
        rounded-lg px-3 py-2 text-sm font-medium
        transition-colors ${focusStyle}`;
 
@@ -131,9 +152,13 @@ export default function NavLinks({
     <nav
       aria-label={mobileMenu ? "Mobile navigation" : "Main navigation"}
       className={
-        mobileMenu ? "flex flex-col gap-1" : "hidden items-center gap-1 xl:flex"
+        mobileMenu
+          ? "flex min-w-0 w-full flex-col gap-1"
+          : "hidden items-center gap-1 xl:flex"
       }
     >
+      {/* PRIMARY LINKS */}
+
       {mainLinks.map(({ label, to, icon: Icon }) => (
         <NavLink
           key={to}
@@ -143,10 +168,13 @@ export default function NavLinks({
           className={linkStyle}
         >
           {mobileMenu && (
-            <Icon className="size-5 shrink-0" aria-hidden="true" />
+            <Icon
+              aria-hidden="true"
+              className="size-5 shrink-0 text-amber-400"
+            />
           )}
 
-          {label}
+          <span>{label}</span>
         </NavLink>
       ))}
 
@@ -154,7 +182,11 @@ export default function NavLinks({
 
       <div
         ref={dropdownRef}
-        className={mobileMenu ? "w-full" : "relative shrink-0"}
+        className={
+          mobileMenu
+            ? "mt-1 w-full min-w-0 border-t border-zinc-800 pt-2"
+            : "relative shrink-0"
+        }
       >
         <button
           ref={buttonRef}
@@ -166,15 +198,25 @@ export default function NavLinks({
             ${mobileMenu ? "justify-between" : ""}
             ${moreOpen || isMoreActive ? activeStyle : inactiveStyle}`}
         >
-          <span>{moreOpen ? "See Less" : "See More"}</span>
+          <span className="flex items-center gap-3">
+            {mobileMenu && (
+              <Ellipsis
+                aria-hidden="true"
+                className="size-5 shrink-0 text-amber-400"
+              />
+            )}
+            More
+          </span>
 
           <ChevronDown
             aria-hidden="true"
-            className={`size-4 transition-transform ${
+            className={`size-4 shrink-0 transition-transform duration-200 ${
               moreOpen ? "rotate-180" : ""
             }`}
           />
         </button>
+
+        {/* SECONDARY LINKS */}
 
         <div
           id={dropdownId}
@@ -182,44 +224,35 @@ export default function NavLinks({
           className={
             mobileMenu
               ? "ml-4 mt-2 border-l border-amber-500/20 pl-3"
-              : "absolute right-0 top-full z-50 w-72 pt-3"
+              : "absolute right-0 top-full z-50 w-64 pt-3"
           }
         >
           <div
             className={
               mobileMenu
                 ? "space-y-1"
-                : "space-y-1 rounded-2xl border border-amber-500/20 bg-zinc-900 p-2 shadow-2xl"
+                : "space-y-1 rounded-xl border border-zinc-800 bg-zinc-950 p-2 shadow-2xl"
             }
           >
-            {!mobileMenu && (
-              <p className="px-3 py-2 text-xs font-semibold uppercase tracking-widest text-zinc-400">
-                Explore Freedom
-              </p>
-            )}
-
-            {moreLinks.map(({ label, to, icon: Icon, description }) => (
+            {moreLinks.map(({ label, to, icon: Icon }) => (
               <NavLink
                 key={to}
                 to={to}
                 onClick={handleNavigate}
                 className={({ isActive }) =>
-                  `flex items-start gap-3 rounded-xl px-3 py-3
-                    transition-colors ${focusStyle}
-                    ${isActive ? activeStyle : inactiveStyle}`
+                  `flex min-h-11 min-w-0 items-center
+                     gap-3 rounded-lg px-3 py-3
+                     text-sm font-medium
+                     transition-colors ${focusStyle}
+                     ${isActive ? activeStyle : inactiveStyle}`
                 }
               >
-                <span className="flex size-10 shrink-0 items-center justify-center rounded-lg bg-amber-500/10">
-                  <Icon aria-hidden="true" className="size-5 text-amber-400" />
-                </span>
+                <Icon
+                  aria-hidden="true"
+                  className="size-4 shrink-0 text-amber-400"
+                />
 
-                <span>
-                  <span className="block text-sm font-semibold">{label}</span>
-
-                  <span className="mt-1 block text-xs leading-relaxed text-zinc-400">
-                    {description}
-                  </span>
-                </span>
+                <span className="min-w-0 break-words">{label}</span>
               </NavLink>
             ))}
           </div>
