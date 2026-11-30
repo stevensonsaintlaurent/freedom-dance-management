@@ -25,6 +25,7 @@ import {
 } from "lucide-react";
 
 import api from "@/api/axios";
+import SEO from "../../components/seo/SEO";
 
 // ======================================================
 // STUDIO CONFIGURATION
@@ -711,6 +712,42 @@ const EventDetails = () => {
   }, [slug, refreshKey]);
 
   // ====================================================
+  // EVENT SEO
+  // ====================================================
+
+  const isSEOReady =
+    !loading &&
+    !error &&
+    !notFound &&
+    event?.status === "PUBLISHED" &&
+    event?.slug === slug;
+
+  const eventSEO = {
+    title: isSEOReady
+      ? `${event.title} | Freedom Dance Studio`
+      : notFound
+        ? "Event Not Found | Freedom Dance Studio"
+        : "Dance Event | Freedom Dance Studio",
+
+    description: isSEOReady
+      ? (event.description || event.subtitle || event.title)
+          .replace(/\s+/g, " ")
+          .trim()
+          .slice(0, 160)
+      : "Discover dance events at Freedom Dance Studio.",
+
+    image: isSEOReady
+      ? event.imageUrl || "/branding/freedom-logo.png"
+      : "/branding/freedom-logo.png",
+
+    canonical: isSEOReady
+      ? `https://vegasfreedomdancestudio.com/events/${encodeURIComponent(event.slug)}`
+      : null,
+
+    robots: isSEOReady ? "index, follow" : "noindex, follow",
+  };
+
+  // ====================================================
   // LOADING STATE
   // ====================================================
 
@@ -721,6 +758,8 @@ const EventDetails = () => {
         className="flex min-h-[65vh] flex-col items-center justify-center bg-[#09090b] text-white"
       >
         <Loader2 size={45} className="animate-spin text-yellow-400" />
+
+        <SEO {...eventSEO} />
 
         <p className="mt-5 text-zinc-400">Loading event information...</p>
       </div>
@@ -733,7 +772,12 @@ const EventDetails = () => {
 
   if (error || notFound || !event) {
     return (
-      <main className="flex min-h-[70vh] items-center justify-center bg-[#09090b] px-6 py-20 text-white">
+      <main className="min-h-screen bg-[#09090b] text-white">
+        <SEO {...eventSEO} />
+
+        {/* ================================================
+              BREADCRUMB
+          ================================================ */}
         <div className="w-full max-w-xl rounded-3xl border border-zinc-800 bg-zinc-900 p-10 text-center">
           <AlertCircle size={52} className="mx-auto text-yellow-400" />
 
