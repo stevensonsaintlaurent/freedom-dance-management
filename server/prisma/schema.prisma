@@ -578,6 +578,7 @@ model RentalPricingRule {
 // ==========================================
 
 enum NotificationType {
+  // Existing booking notifications
   BOOKING_RECEIVED
   BOOKING_CONFIRMED
   BOOKING_CANCELLED
@@ -585,6 +586,57 @@ enum NotificationType {
   CLASS_RESTORED
   CLASS_REMINDER
   CLASS_RESCHEDULED
+
+  // Checkout notifications
+  CHECKOUT_STARTED
+  CHECKOUT_ABANDONED
+  CHECKOUT_EXPIRED
+  ORDER_CONFIRMED
+  ORDER_CANCELLED
+  ORDER_COMPLETED
+
+  // Payment notifications
+  PAYMENT_RECEIVED
+  PAYMENT_FAILED
+  PAYMENT_REMINDER
+  PAYMENT_DUE
+  PAYMENT_OVERDUE
+  PAYMENT_RECEIPT
+
+  // Refund notifications
+  REFUND_REQUESTED
+  REFUND_APPROVED
+  REFUND_COMPLETED
+  REFUND_FAILED
+  REFUND_REJECTED
+
+  // Event notifications
+  EVENT_BOOKING_CONFIRMED
+  EVENT_REMINDER
+  EVENT_CANCELLED
+  EVENT_RESCHEDULED
+
+  // Private lesson notifications
+  PRIVATE_LESSON_CONFIRMED
+  PRIVATE_LESSON_REMINDER
+  PRIVATE_LESSON_CANCELLED
+  PRIVATE_LESSON_RESCHEDULED
+
+  // Studio rental notifications
+  RENTAL_CONFIRMED
+  RENTAL_REMINDER
+  RENTAL_DEPOSIT_RECEIVED
+  RENTAL_BALANCE_DUE
+  RENTAL_CANCELLED
+
+  // Membership notifications
+  MEMBERSHIP_ACTIVATED
+  MEMBERSHIP_RENEWAL_REMINDER
+  MEMBERSHIP_RENEWED
+  MEMBERSHIP_PAYMENT_FAILED
+  MEMBERSHIP_EXPIRING
+  MEMBERSHIP_EXPIRED
+  MEMBERSHIP_CANCELLED
 }
 
 enum NotificationChannel {
@@ -884,4 +936,378 @@ model EventBookingItem {
 
   @@unique([bookingId, ticketTypeId])
   @@index([ticketTypeId])
+}
+
+// ==========================================
+// CENTRALIZED CHECKOUT AND ORDERS
+// ==========================================
+
+enum OrderStatus {
+  PENDING
+  PROCESSING
+  COMPLETED
+  CANCELLED
+  EXPIRED
+  REQUIRES_REVIEW
+}
+
+enum OrderPaymentStatus {
+  UNPAID
+  PROCESSING
+  PARTIALLY_PAID
+  PAID
+  FAILED
+  PARTIALLY_REFUNDED
+  REFUNDED
+}
+
+enum OrderPaymentMethod {
+  ONLINE
+  PAY_AT_STUDIO
+}
+
+model Order {
+  id        String @id @default(uuid())
+  reference String @unique @default(uuid())
+
+  // Customer information
+  guestFirstName String
+  guestLastName  String
+  guestEmail     String
+  guestPhone     String
+
+  // Order lifecycle
+  status        OrderStatus        @default(PENDING)
+  paymentStatus OrderPaymentStatus @default(UNPAID)
+  paymentMethod OrderPaymentMethod
+
+  // Financial information
+  currency      String @default("USD")
+  subtotalCents Int
+  discountCents Int    @default(0)
+  taxCents      Int    @default(0)
+  totalCents    Int
+  paidCents     Int    @default(0)
+  refundedCents Int    @default(0)
+
+  // Customer preferences
+  marketingConsent Boolean @default(false)
+  notes            String?
+
+  // Duplicate request protection
+  idempotencyKey String @unique
+  requestHash    String
+
+  // Order lifecycle timestamps
+  expiresAt   DateTime? @db.Timestamptz(3)
+  paidAt      DateTime? @db.Timestamptz(3)
+  completedAt DateTime? @db.Timestamptz(3)
+  cancelledAt DateTime? @db.Timestamptz(3)
+
+  createdAt DateTime @default(now()) @db.Timestamptz(3)
+  updatedAt DateTime @updatedAt @db.Timestamptz(3)
+
+  // Order relationships
+  items    OrderItem[]
+  payments Payment[]
+
+  @@index([guestEmail])
+  @@index([status, expiresAt])
+  @@index([paymentStatus])
+  @@index([createdAt])
+}
+
+// ==========================================
+// ORDER ITEMS
+// ==========================================
+
+enum OrderItemType {
+  WEEKLY_CLASS
+  DANCE_CLASS
+  EVENT_TICKET
+  MEMBERSHIP
+  PRIVATE_LESSON
+  PRIVATE_LESSON_PACKAGE
+  STUDIO_RENTAL_DEPOSIT
+  STUDIO_RENTAL_BALANCE
+  STUDIO_RENTAL_FULL
+  OTHER
+}
+
+enum OrderItemStatus {
+  PENDING
+  RESERVED
+  FULFILLED
+  CANCELLED
+  EXPIRED
+  REQUIRES_REVIEW
+}
+
+model OrderItem {
+  id String @id @default(uuid())
+
+  // Parent order
+  orderId String
+  order   Order  @relation(fields: [orderId], references: [id], onDelete: Restrict)
+
+  // Product information
+  type        OrderItemType
+  title       String
+  description String?
+
+  // Product reference
+  productId String?
+
+  // Purchase price snapshot
+  quantity       Int @default(1)
+  unitPriceCents Int
+  subtotalCents  Int
+  discountCents  Int @default(0)
+  taxCents       Int @default(0)
+  totalCents     Int
+
+  // Fulfillment
+  status OrderItemStatus @default(PENDING)
+
+  // Service scheduling
+  serviceDate DateTime? @db.Date
+  startsAt    DateTime? @db.Timestamptz(3)
+  endsAt      DateTime? @db.Timestamptz(3)
+
+  // Additional service information
+  metadata Json?
+
+  // Lifecycle timestamps
+  fulfilledAt DateTime? @db.Timestamptz(3)
+  cancelledAt DateTime? @db.Timestamptz(3)
+
+  createdAt DateTime @default(now()) @db.Timestamptz(3)
+  updatedAt DateTime @updatedAt @db.Timestamptz(3)
+
+  @@index([orderId])
+  @@index([type, productId])
+  @@index([status])
+  @@index([serviceDate])
+}
+
+// ==========================================
+// CENTRALIZED PAYMENT MANAGEMENT
+// ==========================================
+
+enum PaymentProvider {
+  STRIPE
+  MANUAL
+}
+
+enum PaymentMethod {
+  CARD
+  CASH
+  ZELLE
+  BANK_TRANSFER
+  OTHER
+}
+
+enum PaymentStatus {
+  PENDING
+  PROCESSING
+  SUCCEEDED
+  FAILED
+  CANCELLED
+  PARTIALLY_REFUNDED
+  REFUNDED
+}
+
+model Payment {
+  id        String @id @default(uuid())
+  reference String @unique @default(uuid())
+
+  // Parent order
+  orderId String
+  order   Order  @relation(fields: [orderId], references: [id], onDelete: Restrict)
+
+  // Payment information
+  provider PaymentProvider
+  method   PaymentMethod?
+  status   PaymentStatus   @default(PENDING)
+
+  // Financial information
+  currency      String @default("USD")
+  amountCents   Int
+  refundedCents Int    @default(0)
+
+  // Stripe references
+  stripeCheckoutSessionId String? @unique
+  stripePaymentIntentId   String? @unique
+  stripeChargeId          String? @unique
+  stripeCustomerId        String?
+
+  // Duplicate payment protection
+  idempotencyKey String @unique
+
+  // Test and live payment separation
+  isLiveMode Boolean @default(false)
+
+  // Manual payment information
+  externalReference String?
+  recordedById      String?
+
+  // Failure information
+  failureCode    String?
+  failureMessage String?
+
+  // Additional information
+  metadata Json?
+
+  // Payment lifecycle
+  paidAt      DateTime? @db.Timestamptz(3)
+  failedAt    DateTime? @db.Timestamptz(3)
+  cancelledAt DateTime? @db.Timestamptz(3)
+
+  createdAt DateTime @default(now()) @db.Timestamptz(3)
+  updatedAt DateTime @updatedAt @db.Timestamptz(3)
+
+  // Refund relationships
+  refunds Refund[]
+
+  @@index([orderId, status])
+  @@index([provider, status])
+  @@index([stripeCustomerId])
+  @@index([createdAt])
+  @@index([isLiveMode, status])
+}
+
+// ==========================================
+// CENTRALIZED REFUND MANAGEMENT
+// ==========================================
+
+enum RefundStatus {
+  REQUESTED
+  APPROVED
+  PROCESSING
+  SUCCEEDED
+  FAILED
+  REJECTED
+  CANCELLED
+}
+
+enum RefundReason {
+  CUSTOMER_REQUEST
+  CLASS_CANCELLED
+  EVENT_CANCELLED
+  RENTAL_CANCELLED
+  DUPLICATE_PAYMENT
+  INCORRECT_AMOUNT
+  SERVICE_UNAVAILABLE
+  OTHER
+}
+
+model Refund {
+  id        String @id @default(uuid())
+  reference String @unique @default(uuid())
+
+  // Original payment
+  paymentId String
+  payment   Payment @relation(fields: [paymentId], references: [id], onDelete: Restrict)
+
+  // Refund information
+  status RefundStatus @default(REQUESTED)
+  reason RefundReason
+  notes  String?
+
+  // Financial information
+  currency    String @default("USD")
+  amountCents Int
+
+  // Provider information
+  stripeRefundId    String? @unique
+  externalReference String?
+
+  // Duplicate refund protection
+  idempotencyKey String @unique
+
+  // Staff authorization
+  requestedById String?
+  approvedById  String?
+  processedById String?
+
+  // Failure information
+  failureCode    String?
+  failureMessage String?
+
+  // Refund lifecycle
+  requestedAt DateTime  @default(now()) @db.Timestamptz(3)
+  approvedAt  DateTime? @db.Timestamptz(3)
+  processedAt DateTime? @db.Timestamptz(3)
+  failedAt    DateTime? @db.Timestamptz(3)
+  rejectedAt  DateTime? @db.Timestamptz(3)
+  cancelledAt DateTime? @db.Timestamptz(3)
+
+  createdAt DateTime @default(now()) @db.Timestamptz(3)
+  updatedAt DateTime @updatedAt @db.Timestamptz(3)
+
+  @@index([paymentId, status])
+  @@index([status, createdAt])
+  @@index([requestedById])
+  @@index([approvedById])
+}
+
+// ==========================================
+// PAYMENT WEBHOOK PROTECTION
+// ==========================================
+
+enum PaymentWebhookStatus {
+  PENDING
+  PROCESSING
+  PROCESSED
+  FAILED
+  IGNORED
+}
+
+model PaymentWebhookEvent {
+  id String @id @default(uuid())
+
+  // Payment provider
+  provider PaymentProvider @default(STRIPE)
+
+  // External event identity
+  providerEventId String
+  eventType       String
+  apiVersion      String?
+
+  // Test and live environment
+  isLiveMode Boolean @default(false)
+
+  // Processing status
+  status PaymentWebhookStatus @default(PENDING)
+
+  // Related provider references
+  providerObjectId String?
+
+  // Verified event information
+  payload Json
+
+  // Processing and retry protection
+  attemptCount  Int       @default(0)
+  nextAttemptAt DateTime? @db.Timestamptz(3)
+  lockedUntil   DateTime? @db.Timestamptz(3)
+  lockToken     String?
+
+  // Error tracking
+  lastError String?
+
+  // Event lifecycle
+  providerCreatedAt DateTime? @db.Timestamptz(3)
+  receivedAt        DateTime  @default(now()) @db.Timestamptz(3)
+  processedAt       DateTime? @db.Timestamptz(3)
+  failedAt          DateTime? @db.Timestamptz(3)
+
+  createdAt DateTime @default(now()) @db.Timestamptz(3)
+  updatedAt DateTime @updatedAt @db.Timestamptz(3)
+
+  @@unique([provider, isLiveMode, providerEventId])
+  @@index([status, nextAttemptAt])
+  @@index([status, lockedUntil])
+  @@index([eventType])
+  @@index([providerObjectId])
+  @@index([receivedAt])
 }
