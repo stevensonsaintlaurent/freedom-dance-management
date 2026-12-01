@@ -54,6 +54,41 @@ model User {
   createdEvents Event[]        @relation("EventCreator")
   eventBookings EventBooking[] @relation("EventCustomer")
 
+  // Customer purchase history
+  orders                  Order[]                  @relation("CustomerOrders")
+  // Customer memberships
+  membershipSubscriptions MembershipSubscription[] @relation("CustomerMemberships")
+  // Membership participation
+  membershipParticipants  MembershipParticipant[]  @relation("MembershipParticipants")
+
+  recordedMembershipUsages MembershipUsage[] @relation("MembershipUsageRecordedBy")
+
+  privateLessonPurchases PrivateLessonPurchase[] @relation("CustomerPrivateLessonPurchases")
+
+  preferredPrivateLessonPurchases PrivateLessonPurchase[] @relation("PreferredPrivateLessonInstructor")
+
+  instructorAvailability InstructorAvailability[] @relation("InstructorAvailability")
+
+  instructorAvailabilityExceptions InstructorAvailabilityException[] @relation("InstructorAvailabilityExceptions")
+
+  createdInstructorAvailabilityExceptions InstructorAvailabilityException[] @relation("CreatedInstructorAvailabilityExceptions")
+
+  cancelledInstructorAvailabilityExceptions InstructorAvailabilityException[] @relation("CancelledInstructorAvailabilityExceptions")
+
+  privateLessonReservations PrivateLessonReservation[] @relation("CustomerPrivateLessonReservations")
+
+  instructorPrivateLessonReservations PrivateLessonReservation[] @relation("InstructorPrivateLessonReservations")
+
+  assistantPrivateLessonReservations PrivateLessonReservation[] @relation("AssistantPrivateLessonReservations")
+
+  approvedPrivateLessonReservations PrivateLessonReservation[] @relation("ApprovedPrivateLessonReservations")
+
+  cancelledPrivateLessonReservations PrivateLessonReservation[] @relation("CancelledPrivateLessonReservations")
+
+  privateLessonParticipants PrivateLessonParticipant[] @relation("PrivateLessonParticipants")
+
+  markedPrivateLessonAttendance PrivateLessonParticipant[] @relation("PrivateLessonParticipantAttendance")
+
   @@index([role])
 }
 
@@ -257,6 +292,12 @@ model WeeklyClassBooking {
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 
+  // Centralized checkout relationship
+  orderItemId String?    @unique
+  orderItem   OrderItem? @relation(fields: [orderItemId], references: [id], onDelete: Restrict)
+
+  membershipUsages MembershipUsage[]
+
   @@index([weeklyClassId, classDate, status])
   @@index([guestEmail])
   @@index([bookingReference])
@@ -367,23 +408,26 @@ enum RentalPaymentMethod {
 }
 
 model StudioRoom {
-  id             String               @id @default(uuid())
-  name           String               @unique
-  description    String?
-  capacity       Int?
-  areaSquareFeet Int?
-  amenities      String[]             @default([])
-  photoUrls      String[]             @default([])
-  isActive       Boolean              @default(true)
-  createdAt      DateTime             @default(now())
-  updatedAt      DateTime             @updatedAt
-  weeklyClasses  WeeklyClass[]
-  danceClasses   DanceClass[]
-  rates          RentalRate[]
-  rentals        RentalRoom[]
-  blocks         RoomBlock[]
-  operatingHours RoomOperatingHours[]
-  eventSessions  EventSession[]
+  id                               String                            @id @default(uuid())
+  name                             String                            @unique
+  description                      String?
+  capacity                         Int?
+  areaSquareFeet                   Int?
+  amenities                        String[]                          @default([])
+  photoUrls                        String[]                          @default([])
+  isActive                         Boolean                           @default(true)
+  createdAt                        DateTime                          @default(now())
+  updatedAt                        DateTime                          @updatedAt
+  weeklyClasses                    WeeklyClass[]
+  danceClasses                     DanceClass[]
+  rates                            RentalRate[]
+  rentals                          RentalRoom[]
+  blocks                           RoomBlock[]
+  operatingHours                   RoomOperatingHours[]
+  eventSessions                    EventSession[]
+  instructorAvailability           InstructorAvailability[]
+  instructorAvailabilityExceptions InstructorAvailabilityException[]
+  privateLessonReservations        PrivateLessonReservation[]
 }
 
 model RentalCategory {
@@ -448,6 +492,9 @@ model StudioRental {
   createdAt            DateTime        @default(now())
   updatedAt            DateTime        @updatedAt
 
+  // Centralized checkout relationships
+  orderItems OrderItem[]
+
   @@index([status, startsAt, endsAt])
   @@index([customerId])
   @@index([seriesId])
@@ -478,6 +525,10 @@ model RentalPayment {
   recordedById String?
   recordedBy   User?               @relation("RentalPaymentRecorder", fields: [recordedById], references: [id], onDelete: Restrict)
   createdAt    DateTime            @default(now())
+
+  // Centralized payment relationship
+  paymentId String?  @unique
+  payment   Payment? @relation(fields: [paymentId], references: [id], onDelete: Restrict)
 
   @@index([rentalId, paidAt])
 }
@@ -667,8 +718,12 @@ model Notification {
   readAt          DateTime?           @db.Timestamptz(3)
   createdAt       DateTime            @default(now()) @db.Timestamptz(3)
 
+  orderId String?
+  order   Order?  @relation(fields: [orderId], references: [id], onDelete: Restrict)
+
   @@index([userId, readAt, createdAt])
   @@index([weeklyBookingId])
+  @@index([orderId])
 }
 
 model NotificationDelivery {
@@ -699,11 +754,15 @@ model NotificationDelivery {
   createdAt         DateTime                   @default(now()) @db.Timestamptz(3)
   updatedAt         DateTime                   @updatedAt @db.Timestamptz(3)
 
+  orderId String?
+  order   Order?  @relation(fields: [orderId], references: [id], onDelete: Restrict)
+
   @@index([status, nextAttemptAt])
   @@index([status, lockedUntil])
   @@index([weeklyBookingId, status])
   @@index([userId, createdAt])
   @@index([provider, providerMessageId])
+  @@index([orderId, status])
 }
 
 model NotificationPreference {
@@ -913,11 +972,16 @@ model EventBooking {
   createdAt          DateTime           @default(now())
   updatedAt          DateTime           @updatedAt
 
+  // Centralized checkout relationship
+  orderId String?
+  order   Order?  @relation(fields: [orderId], references: [id], onDelete: Restrict)
+
   @@unique([id, eventId])
   @@index([eventId, status])
   @@index([userId])
   @@index([guestEmail])
   @@index([paymentStatus])
+  @@index([orderId])
 }
 
 model EventBookingItem {
@@ -933,6 +997,10 @@ model EventBookingItem {
   subtotalCents  Int
   createdAt      DateTime        @default(now())
   updatedAt      DateTime        @updatedAt
+
+  // Centralized checkout item relationship
+  orderItemId String?    @unique
+  orderItem   OrderItem? @relation(fields: [orderItemId], references: [id], onDelete: Restrict)
 
   @@unique([bookingId, ticketTypeId])
   @@index([ticketTypeId])
@@ -972,6 +1040,9 @@ model Order {
 
   // Customer information
   guestFirstName String
+  // Optional registered customer
+  userId         String?
+  user           User?   @relation("CustomerOrders", fields: [userId], references: [id], onDelete: SetNull)
   guestLastName  String
   guestEmail     String
   guestPhone     String
@@ -990,9 +1061,30 @@ model Order {
   paidCents     Int    @default(0)
   refundedCents Int    @default(0)
 
-  // Customer preferences
-  marketingConsent Boolean @default(false)
-  notes            String?
+  // Customer communication preferences
+  marketingConsent        Boolean   @default(false)
+  marketingConsentAt      DateTime? @db.Timestamptz(3)
+  marketingConsentVersion String?
+
+  // SMS consent
+  smsConsent        Boolean   @default(false)
+  smsConsentAt      DateTime? @db.Timestamptz(3)
+  smsConsentVersion String?
+
+  // Checkout recovery consent
+  checkoutReminderConsent   Boolean   @default(false)
+  checkoutReminderConsentAt DateTime? @db.Timestamptz(3)
+  remindersOptedOutAt       DateTime? @db.Timestamptz(3)
+
+  // Payment deadlines
+  paymentDueAt DateTime? @db.Timestamptz(3)
+
+  // Checkout activity
+  lastActivityAt DateTime @default(now()) @db.Timestamptz(3)
+
+  // Secure checkout recovery
+  recoveryTokenHash      String?   @unique
+  recoveryTokenExpiresAt DateTime? @db.Timestamptz(3)
 
   // Duplicate request protection
   idempotencyKey String @unique
@@ -1008,13 +1100,19 @@ model Order {
   updatedAt DateTime @updatedAt @db.Timestamptz(3)
 
   // Order relationships
-  items    OrderItem[]
-  payments Payment[]
+  items                  OrderItem[]
+  payments               Payment[]
+  notifications          Notification[]
+  notificationDeliveries NotificationDelivery[]
+  eventBookings          EventBooking[]
 
   @@index([guestEmail])
   @@index([status, expiresAt])
   @@index([paymentStatus])
   @@index([createdAt])
+  @@index([status, lastActivityAt])
+  @@index([paymentStatus, paymentDueAt])
+  @@index([userId, createdAt])
 }
 
 // ==========================================
@@ -1084,10 +1182,28 @@ model OrderItem {
   createdAt DateTime @default(now()) @db.Timestamptz(3)
   updatedAt DateTime @updatedAt @db.Timestamptz(3)
 
+  // Weekly class booking relationship
+  weeklyClassBooking WeeklyClassBooking?
+  eventBookingItem   EventBookingItem?
+
+  // Studio rental checkout relationship
+  studioRentalId String?
+  studioRental   StudioRental? @relation(fields: [studioRentalId], references: [id], onDelete: Restrict)
+
+  membershipUsages MembershipUsage[]
+
+  // Membership billing relationship
+  membershipBilling MembershipBilling?
+
+  privateLessonPurchase PrivateLessonPurchase?
+
+  privateLessonReservation PrivateLessonReservation?
+
   @@index([orderId])
   @@index([type, productId])
   @@index([status])
   @@index([serviceDate])
+  @@index([studioRentalId, type])
 }
 
 // ==========================================
@@ -1165,6 +1281,9 @@ model Payment {
 
   createdAt DateTime @default(now()) @db.Timestamptz(3)
   updatedAt DateTime @updatedAt @db.Timestamptz(3)
+
+  // Existing rental payment relationship
+  rentalPayment RentalPayment?
 
   // Refund relationships
   refunds Refund[]
@@ -1310,4 +1429,957 @@ model PaymentWebhookEvent {
   @@index([eventType])
   @@index([providerObjectId])
   @@index([receivedAt])
+}
+
+// ==========================================
+// MEMBERSHIP PLAN MANAGEMENT
+// ==========================================
+
+enum MembershipPlanType {
+  INDIVIDUAL
+  COUPLE
+  INSTRUCTOR
+  OTHER
+}
+
+enum MembershipBillingInterval {
+  WEEKLY
+  MONTHLY
+  QUARTERLY
+  YEARLY
+  ONE_TIME
+}
+
+model MembershipPlan {
+  id   String @id @default(uuid())
+  slug String @unique
+
+  // General information
+  name        String
+  description String?
+  type        MembershipPlanType @default(INDIVIDUAL)
+
+  // Pricing
+  priceCents      Int
+  currency        String                    @default("USD")
+  billingInterval MembershipBillingInterval @default(MONTHLY)
+
+  // Membership duration
+  commitmentMonths Int?
+  validityDays     Int?
+
+  // Group class benefits
+  unlimitedClasses Boolean @default(false)
+  classesPerPeriod Int?
+  classesPerWeek   Int?
+
+  // Private lesson benefits
+  privateLessonMinutesPerPeriod Int @default(0)
+
+  // Instructor studio benefits
+  studioMinutesPerWeek Int @default(0)
+
+  // Number of participants
+  maxMembers Int @default(1)
+
+  // Additional benefits
+  benefits String[]
+
+  // Renewal settings
+  autoRenewAvailable Boolean @default(true)
+
+  // Stripe test environment
+  stripeTestProductId String? @unique
+  stripeTestPriceId   String? @unique
+
+  // Stripe live environment
+  stripeLiveProductId String? @unique
+  stripeLivePriceId   String? @unique
+
+  // Public visibility
+  isActive  Boolean @default(true)
+  isPublic  Boolean @default(true)
+  featured  Boolean @default(false)
+  sortOrder Int     @default(0)
+
+  // Additional configuration
+  metadata Json?
+
+  createdAt DateTime @default(now()) @db.Timestamptz(3)
+  updatedAt DateTime @updatedAt @db.Timestamptz(3)
+
+  // Customer subscriptions
+  subscriptions MembershipSubscription[]
+
+  @@index([isActive, isPublic, sortOrder])
+  @@index([type])
+}
+
+// ==========================================
+// MEMBERSHIP SUBSCRIPTION MANAGEMENT
+// ==========================================
+
+enum MembershipSubscriptionStatus {
+  PENDING
+  TRIALING
+  ACTIVE
+  PAST_DUE
+  PAUSED
+  CANCELLED
+  EXPIRED
+  REQUIRES_REVIEW
+}
+
+model MembershipSubscription {
+  id        String @id @default(uuid())
+  reference String @unique @default(uuid())
+
+  // Customer account
+  userId String
+  user   User   @relation("CustomerMemberships", fields: [userId], references: [id], onDelete: Restrict)
+
+  // Membership plan
+  planId String
+  plan   MembershipPlan @relation(fields: [planId], references: [id], onDelete: Restrict)
+
+  // Subscription status
+  status MembershipSubscriptionStatus @default(PENDING)
+
+  // Payment configuration
+  paymentProvider PaymentProvider
+  autoRenew       Boolean         @default(false)
+  isLiveMode      Boolean         @default(false)
+
+  // Purchased plan snapshot
+  planName         String
+  priceCents       Int
+  currency         String                    @default("USD")
+  billingInterval  MembershipBillingInterval
+  benefitsSnapshot Json
+
+  // Subscription lifecycle
+  startsAt  DateTime? @db.Timestamptz(3)
+  expiresAt DateTime? @db.Timestamptz(3)
+
+  // Current billing period
+  currentPeriodStart DateTime? @db.Timestamptz(3)
+  currentPeriodEnd   DateTime? @db.Timestamptz(3)
+
+  // Renewal information
+  nextBillingAt    DateTime? @db.Timestamptz(3)
+  lastPaymentAt    DateTime? @db.Timestamptz(3)
+  gracePeriodEndAt DateTime? @db.Timestamptz(3)
+  commitmentEndsAt DateTime? @db.Timestamptz(3)
+
+  // Stripe references
+  stripeCustomerId     String?
+  stripeSubscriptionId String? @unique
+  stripePriceId        String?
+
+  // Cancellation settings
+  cancelAtPeriodEnd  Boolean   @default(false)
+  cancellationReason String?
+  cancelledAt        DateTime? @db.Timestamptz(3)
+
+  // Pause information
+  pausedAt DateTime? @db.Timestamptz(3)
+  resumeAt DateTime? @db.Timestamptz(3)
+
+  // Duplicate subscription protection
+  idempotencyKey String @unique
+
+  // Additional information
+  metadata Json?
+
+  createdAt DateTime @default(now()) @db.Timestamptz(3)
+  updatedAt DateTime @updatedAt @db.Timestamptz(3)
+
+  // Membership participants
+  participants MembershipParticipant[]
+
+  // Membership benefit allocations
+  entitlements MembershipEntitlement[]
+
+  // Membership billing history
+  billingRecords MembershipBilling[]
+
+  @@index([userId, status])
+  @@index([planId, status])
+  @@index([status, nextBillingAt])
+  @@index([status, expiresAt])
+  @@index([status, currentPeriodEnd])
+  @@index([stripeCustomerId])
+  @@index([isLiveMode, status])
+}
+
+// ==========================================
+// MEMBERSHIP PARTICIPANTS
+// ==========================================
+
+enum MembershipParticipantRole {
+  OWNER
+  PARTNER
+  MEMBER
+}
+
+enum MembershipParticipantStatus {
+  PENDING
+  ACTIVE
+  SUSPENDED
+  REMOVED
+}
+
+model MembershipParticipant {
+  id String @id @default(uuid())
+
+  // Parent membership
+  subscriptionId String
+  subscription   MembershipSubscription @relation(fields: [subscriptionId], references: [id], onDelete: Restrict)
+
+  // Participant account
+  userId String
+  user   User   @relation("MembershipParticipants", fields: [userId], references: [id], onDelete: Restrict)
+
+  // Participant configuration
+  role   MembershipParticipantRole   @default(MEMBER)
+  status MembershipParticipantStatus @default(PENDING)
+
+  // Membership access period
+  accessStartsAt DateTime? @db.Timestamptz(3)
+  accessEndsAt   DateTime? @db.Timestamptz(3)
+
+  // Participant lifecycle
+  invitedAt   DateTime? @db.Timestamptz(3)
+  acceptedAt  DateTime? @db.Timestamptz(3)
+  activatedAt DateTime? @db.Timestamptz(3)
+  suspendedAt DateTime? @db.Timestamptz(3)
+  removedAt   DateTime? @db.Timestamptz(3)
+
+  // Administrative information
+  notes String?
+
+  createdAt DateTime @default(now()) @db.Timestamptz(3)
+  updatedAt DateTime @updatedAt @db.Timestamptz(3)
+
+  usages MembershipUsage[]
+
+  // Individual membership benefits
+  entitlements MembershipEntitlement[]
+
+  @@unique([subscriptionId, userId])
+  @@index([userId, status])
+  @@index([subscriptionId, status])
+  @@index([status, accessEndsAt])
+}
+
+// ==========================================
+// MEMBERSHIP BENEFIT ENTITLEMENTS
+// ==========================================
+
+enum MembershipBenefitType {
+  GROUP_CLASS
+  PRIVATE_LESSON
+  STUDIO_ACCESS
+  EVENT_ACCESS
+  SOCIAL_ACCESS
+  OTHER
+}
+
+enum MembershipBenefitUnit {
+  CLASS
+  MINUTE
+  ENTRY
+  CREDIT
+}
+
+enum MembershipBenefitScope {
+  SHARED
+  INDIVIDUAL
+}
+
+enum MembershipEntitlementStatus {
+  PENDING
+  ACTIVE
+  EXHAUSTED
+  EXPIRED
+  CANCELLED
+}
+
+model MembershipEntitlement {
+  id String @id @default(uuid())
+
+  // Parent subscription
+  subscriptionId String
+  subscription   MembershipSubscription @relation(fields: [subscriptionId], references: [id], onDelete: Restrict)
+
+  // Optional individual participant
+  participantId String?
+  participant   MembershipParticipant? @relation(fields: [participantId], references: [id], onDelete: Restrict)
+
+  // Benefit information
+  name        String
+  description String?
+
+  type  MembershipBenefitType
+  unit  MembershipBenefitUnit
+  scope MembershipBenefitScope @default(INDIVIDUAL)
+
+  status MembershipEntitlementStatus @default(PENDING)
+
+  // Benefit allowance
+  isUnlimited    Boolean @default(false)
+  allocatedUnits Int?
+  reservedUnits  Int     @default(0)
+  consumedUnits  Int     @default(0)
+
+  // Benefit validity period
+  periodStart DateTime @db.Timestamptz(3)
+  periodEnd   DateTime @db.Timestamptz(3)
+
+  // Duplicate allocation protection
+  allocationKey String @unique
+
+  // Benefit restrictions
+  restrictions Json?
+
+  // Additional information
+  metadata Json?
+
+  createdAt DateTime @default(now()) @db.Timestamptz(3)
+  updatedAt DateTime @updatedAt @db.Timestamptz(3)
+
+  usages                    MembershipUsage[]
+  privateLessonReservations PrivateLessonReservation[]
+
+  @@index([subscriptionId, status])
+  @@index([participantId, status])
+  @@index([type, status])
+  @@index([status, periodEnd])
+  @@index([subscriptionId, type, periodStart])
+}
+
+// ==========================================
+// MEMBERSHIP BENEFIT USAGE TRACKING
+// ==========================================
+
+enum MembershipUsageAction {
+  RESERVE
+  CONSUME
+  RELEASE
+  RESTORE
+  ADJUSTMENT
+}
+
+enum MembershipUsageSource {
+  WEEKLY_CLASS
+  DANCE_CLASS
+  PRIVATE_LESSON
+  STUDIO_RENTAL
+  EVENT
+  SOCIAL
+  ADMINISTRATIVE
+  OTHER
+}
+
+model MembershipUsage {
+  id String @id @default(uuid())
+
+  // Membership entitlement
+  entitlementId String
+  entitlement   MembershipEntitlement @relation(fields: [entitlementId], references: [id], onDelete: Restrict)
+
+  // Participant using the benefit
+  participantId String
+  participant   MembershipParticipant @relation(fields: [participantId], references: [id], onDelete: Restrict)
+
+  // Usage information
+  action MembershipUsageAction
+  source MembershipUsageSource
+
+  // Related service
+  sourceId String?
+
+  // Number of units affected
+  units Int
+
+  // Changes to entitlement balances
+  allocatedUnitsDelta Int @default(0)
+  reservedUnitsDelta  Int @default(0)
+  consumedUnitsDelta  Int @default(0)
+
+  // Related weekly class booking
+  weeklyClassBookingId String?
+  weeklyClassBooking   WeeklyClassBooking? @relation(fields: [weeklyClassBookingId], references: [id], onDelete: Restrict)
+
+  // Related checkout item
+  orderItemId String?
+  orderItem   OrderItem? @relation(fields: [orderItemId], references: [id], onDelete: Restrict)
+
+  // Duplicate usage protection
+  idempotencyKey String @unique
+
+  // Administrative information
+  recordedById String?
+  recordedBy   User?   @relation("MembershipUsageRecordedBy", fields: [recordedById], references: [id], onDelete: Restrict)
+
+  reason   String?
+  notes    String?
+  metadata Json?
+
+  // Usage dates
+  serviceAt DateTime? @db.Timestamptz(3)
+  createdAt DateTime  @default(now()) @db.Timestamptz(3)
+
+  @@index([entitlementId, createdAt])
+  @@index([participantId, createdAt])
+  @@index([source, sourceId])
+  @@index([weeklyClassBookingId])
+  @@index([orderItemId])
+  @@index([recordedById])
+}
+
+// ==========================================
+// MEMBERSHIP BILLING MANAGEMENT
+// ==========================================
+
+enum MembershipBillingType {
+  INITIAL_PURCHASE
+  RENEWAL
+  MANUAL_RENEWAL
+  PLAN_CHANGE
+  ADJUSTMENT
+}
+
+enum MembershipBillingStatus {
+  PENDING
+  PROCESSING
+  PAID
+  FAILED
+  OVERDUE
+  CANCELLED
+  PARTIALLY_REFUNDED
+  REFUNDED
+  REQUIRES_REVIEW
+}
+
+model MembershipBilling {
+  id        String @id @default(uuid())
+  reference String @unique @default(uuid())
+
+  // Membership subscription
+  subscriptionId String
+  subscription   MembershipSubscription @relation(fields: [subscriptionId], references: [id], onDelete: Restrict)
+
+  // Centralized checkout item
+  orderItemId String?    @unique
+  orderItem   OrderItem? @relation(fields: [orderItemId], references: [id], onDelete: Restrict)
+
+  // Billing information
+  type   MembershipBillingType
+  status MembershipBillingStatus @default(PENDING)
+
+  // Financial information
+  currency      String @default("USD")
+  subtotalCents Int
+  discountCents Int    @default(0)
+  taxCents      Int    @default(0)
+  totalCents    Int
+  paidCents     Int    @default(0)
+  refundedCents Int    @default(0)
+
+  // Membership coverage period
+  periodStart DateTime @db.Timestamptz(3)
+  periodEnd   DateTime @db.Timestamptz(3)
+
+  // Payment provider
+  provider   PaymentProvider
+  isLiveMode Boolean         @default(false)
+
+  // Stripe invoice references
+  stripeInvoiceId String? @unique
+
+  // Duplicate billing protection
+  idempotencyKey String @unique
+
+  // Billing lifecycle
+  dueAt       DateTime? @db.Timestamptz(3)
+  paidAt      DateTime? @db.Timestamptz(3)
+  failedAt    DateTime? @db.Timestamptz(3)
+  cancelledAt DateTime? @db.Timestamptz(3)
+
+  // Failure information
+  failureCode    String?
+  failureMessage String?
+
+  // Additional information
+  notes    String?
+  metadata Json?
+
+  createdAt DateTime @default(now()) @db.Timestamptz(3)
+  updatedAt DateTime @updatedAt @db.Timestamptz(3)
+
+  @@index([subscriptionId, status])
+  @@index([subscriptionId, periodStart])
+  @@index([status, dueAt])
+  @@index([provider, status])
+  @@index([createdAt])
+}
+
+// ==========================================
+// PRIVATE LESSON PACKAGE MANAGEMENT
+// ==========================================
+
+enum PrivateLessonPackageType {
+  INDIVIDUAL
+  COUPLE
+  SMALL_GROUP
+  CUSTOM
+}
+
+model PrivateLessonPackage {
+  id   String @id @default(uuid())
+  slug String @unique
+
+  // Package information
+  name        String
+  description String?
+  type        PrivateLessonPackageType @default(INDIVIDUAL)
+
+  // Pricing
+  priceCents Int
+  currency   String @default("USD")
+
+  // Lesson configuration
+  sessionDurationMinutes Int @default(60)
+  includedSessions       Int @default(1)
+  totalMinutes           Int
+
+  // Participant configuration
+  minParticipants Int @default(1)
+  maxParticipants Int @default(1)
+
+  // Package validity
+  validityDays    Int?
+  sessionsPerWeek Int?
+
+  // Instructor configuration
+  instructorSelectionAllowed Boolean @default(true)
+  requiresAssistant          Boolean @default(false)
+
+  // Additional benefits
+  benefits String[]
+
+  // Booking configuration
+  requiresApproval        Boolean @default(true)
+  minimumNoticeHours      Int     @default(24)
+  cancellationNoticeHours Int     @default(24)
+
+  // Public visibility
+  isActive  Boolean @default(true)
+  isPublic  Boolean @default(true)
+  featured  Boolean @default(false)
+  sortOrder Int     @default(0)
+
+  // Additional configuration
+  metadata Json?
+
+  createdAt DateTime                @default(now()) @db.Timestamptz(3)
+  updatedAt DateTime                @updatedAt @db.Timestamptz(3)
+  purchases PrivateLessonPurchase[]
+
+  @@index([isActive, isPublic, sortOrder])
+  @@index([type])
+}
+
+// ==========================================
+// PRIVATE LESSON PACKAGE PURCHASES
+// ==========================================
+
+enum PrivateLessonPurchaseStatus {
+  PENDING
+  ACTIVE
+  EXHAUSTED
+  EXPIRED
+  CANCELLED
+  REFUNDED
+  REQUIRES_REVIEW
+}
+
+model PrivateLessonPurchase {
+  id        String @id @default(uuid())
+  reference String @unique @default(uuid())
+
+  // Customer
+  userId String
+  user   User   @relation("CustomerPrivateLessonPurchases", fields: [userId], references: [id], onDelete: Restrict)
+
+  // Purchased package
+  packageId String
+  package   PrivateLessonPackage @relation(fields: [packageId], references: [id], onDelete: Restrict)
+
+  // Centralized checkout
+  orderItemId String    @unique
+  orderItem   OrderItem @relation(fields: [orderItemId], references: [id], onDelete: Restrict)
+
+  // Purchase status
+  status PrivateLessonPurchaseStatus @default(PENDING)
+
+  // Package snapshot
+  packageName String
+  packageType PrivateLessonPackageType
+
+  priceCents Int
+  currency   String @default("USD")
+
+  // Lesson allowance
+  sessionDurationMinutes Int
+  includedSessions       Int
+  totalMinutes           Int
+
+  reservedMinutes Int @default(0)
+  consumedMinutes Int @default(0)
+
+  // Participant configuration
+  minParticipants Int @default(1)
+  maxParticipants Int @default(1)
+
+  // Package restrictions snapshot
+  packageSnapshot Json
+
+  // Preferred instructor
+  preferredInstructorId String?
+  preferredInstructor   User?   @relation("PreferredPrivateLessonInstructor", fields: [preferredInstructorId], references: [id], onDelete: SetNull)
+
+  // Purchase lifecycle
+  purchasedAt DateTime? @db.Timestamptz(3)
+  activatedAt DateTime? @db.Timestamptz(3)
+  expiresAt   DateTime? @db.Timestamptz(3)
+  exhaustedAt DateTime? @db.Timestamptz(3)
+  cancelledAt DateTime? @db.Timestamptz(3)
+  refundedAt  DateTime? @db.Timestamptz(3)
+
+  // Duplicate purchase protection
+  idempotencyKey String @unique
+
+  // Additional information
+  notes    String?
+  metadata Json?
+
+  createdAt DateTime @default(now()) @db.Timestamptz(3)
+  updatedAt DateTime @updatedAt @db.Timestamptz(3)
+
+  reservations PrivateLessonReservation[]
+
+  @@index([userId, status])
+  @@index([packageId, status])
+  @@index([preferredInstructorId, status])
+  @@index([status, expiresAt])
+  @@index([createdAt])
+}
+
+// ==========================================
+// INSTRUCTOR AVAILABILITY
+// ==========================================
+
+model InstructorAvailability {
+  id String @id @default(uuid())
+
+  // Instructor
+  instructorId String
+  instructor   User   @relation("InstructorAvailability", fields: [instructorId], references: [id], onDelete: Restrict)
+
+  // Optional preferred studio room
+  roomId String?
+  room   StudioRoom? @relation(fields: [roomId], references: [id], onDelete: Restrict)
+
+  // Recurring weekly availability
+  // Sunday = 0, Saturday = 6
+  dayOfWeek Int
+
+  // Minutes from midnight
+  startTimeMinutes Int
+  endTimeMinutes   Int
+
+  timezone String @default("America/Los_Angeles")
+
+  // Available services
+  allowsPrivateLessons Boolean @default(true)
+  allowsGroupClasses   Boolean @default(false)
+
+  // Booking configuration
+  minimumNoticeHours Int @default(24)
+  bufferMinutes      Int @default(15)
+
+  // Optional validity dates
+  effectiveFrom  DateTime? @db.Date
+  effectiveUntil DateTime? @db.Date
+
+  // Availability status
+  isActive Boolean @default(true)
+
+  notes String?
+
+  createdAt DateTime @default(now()) @db.Timestamptz(3)
+  updatedAt DateTime @updatedAt @db.Timestamptz(3)
+
+  @@index([instructorId, dayOfWeek, isActive])
+  @@index([roomId, dayOfWeek, isActive])
+  @@index([effectiveFrom, effectiveUntil])
+}
+
+// ==========================================
+// INSTRUCTOR AVAILABILITY EXCEPTIONS
+// ==========================================
+
+enum InstructorAvailabilityExceptionType {
+  UNAVAILABLE
+  ADDITIONAL_AVAILABILITY
+}
+
+model InstructorAvailabilityException {
+  id String @id @default(uuid())
+
+  // Instructor
+  instructorId String
+  instructor   User   @relation("InstructorAvailabilityExceptions", fields: [instructorId], references: [id], onDelete: Restrict)
+
+  // Optional room for additional availability
+  roomId String?
+  room   StudioRoom? @relation(fields: [roomId], references: [id], onDelete: Restrict)
+
+  // Exception configuration
+  type InstructorAvailabilityExceptionType
+
+  title  String?
+  reason String?
+
+  // Exception period
+  startsAt DateTime @db.Timestamptz(3)
+  endsAt   DateTime @db.Timestamptz(3)
+
+  timezone String @default("America/Los_Angeles")
+
+  isAllDay Boolean @default(false)
+
+  // Available services
+  allowsPrivateLessons Boolean @default(true)
+  allowsGroupClasses   Boolean @default(false)
+
+  // Status
+  isActive Boolean @default(true)
+
+  // Administrative tracking
+  createdById String?
+  createdBy   User?   @relation("CreatedInstructorAvailabilityExceptions", fields: [createdById], references: [id], onDelete: SetNull)
+
+  cancelledById String?
+  cancelledBy   User?   @relation("CancelledInstructorAvailabilityExceptions", fields: [cancelledById], references: [id], onDelete: SetNull)
+
+  cancelledAt DateTime? @db.Timestamptz(3)
+
+  notes String?
+
+  createdAt DateTime @default(now()) @db.Timestamptz(3)
+  updatedAt DateTime @updatedAt @db.Timestamptz(3)
+
+  @@index([instructorId, isActive, startsAt, endsAt])
+  @@index([roomId, startsAt, endsAt])
+  @@index([type, isActive])
+  @@index([createdById])
+  @@index([cancelledById])
+}
+
+// ==========================================
+// PRIVATE LESSON RESERVATIONS
+// ==========================================
+
+enum PrivateLessonReservationStatus {
+  PENDING
+  PENDING_APPROVAL
+  APPROVED
+  CONFIRMED
+  IN_PROGRESS
+  COMPLETED
+  CANCELLED
+  REJECTED
+  EXPIRED
+  NO_SHOW
+  REQUIRES_REVIEW
+}
+
+enum PrivateLessonFundingType {
+  DIRECT_PAYMENT
+  PURCHASED_PACKAGE
+  MEMBERSHIP_BENEFIT
+  COMPLIMENTARY
+}
+
+model PrivateLessonReservation {
+  id        String @id @default(uuid())
+  reference String @unique @default(uuid())
+
+  // Customer
+  customerId String
+  customer   User   @relation("CustomerPrivateLessonReservations", fields: [customerId], references: [id], onDelete: Restrict)
+
+  // Primary instructor
+  instructorId String
+  instructor   User   @relation("InstructorPrivateLessonReservations", fields: [instructorId], references: [id], onDelete: Restrict)
+
+  // Optional assistant instructor
+  assistantId String?
+  assistant   User?   @relation("AssistantPrivateLessonReservations", fields: [assistantId], references: [id], onDelete: Restrict)
+
+  // Studio room
+  roomId String
+  room   StudioRoom @relation(fields: [roomId], references: [id], onDelete: Restrict)
+
+  // Purchased lesson package
+  purchaseId String?
+  purchase   PrivateLessonPurchase? @relation(fields: [purchaseId], references: [id], onDelete: Restrict)
+
+  // Membership benefit
+  membershipEntitlementId String?
+  membershipEntitlement   MembershipEntitlement? @relation(fields: [membershipEntitlementId], references: [id], onDelete: Restrict)
+
+  // Direct checkout
+  orderItemId String?    @unique
+  orderItem   OrderItem? @relation(fields: [orderItemId], references: [id], onDelete: Restrict)
+
+  // Reservation information
+  title       String
+  description String?
+  danceStyle  String?
+  level       String?
+
+  status PrivateLessonReservationStatus @default(PENDING)
+
+  fundingType PrivateLessonFundingType
+
+  // Scheduling
+  startsAt DateTime @db.Timestamptz(3)
+  endsAt   DateTime @db.Timestamptz(3)
+
+  timezone String @default("America/Los_Angeles")
+
+  durationMinutes Int
+  bufferMinutes   Int @default(15)
+
+  participantCount Int @default(1)
+
+  // Financial information
+  priceCents Int    @default(0)
+  currency   String @default("USD")
+
+  // Temporary reservation hold
+  holdExpiresAt DateTime? @db.Timestamptz(3)
+
+  // Approval tracking
+  requiresApproval Boolean @default(true)
+
+  approvedById String?
+  approvedBy   User?   @relation("ApprovedPrivateLessonReservations", fields: [approvedById], references: [id], onDelete: SetNull)
+
+  approvedAt  DateTime? @db.Timestamptz(3)
+  confirmedAt DateTime? @db.Timestamptz(3)
+  startedAt   DateTime? @db.Timestamptz(3)
+  completedAt DateTime? @db.Timestamptz(3)
+  rejectedAt  DateTime? @db.Timestamptz(3)
+  noShowAt    DateTime? @db.Timestamptz(3)
+
+  // Cancellation tracking
+  cancelledById String?
+  cancelledBy   User?   @relation("CancelledPrivateLessonReservations", fields: [cancelledById], references: [id], onDelete: SetNull)
+
+  cancelledAt        DateTime? @db.Timestamptz(3)
+  cancellationReason String?
+
+  // Duplicate reservation protection
+  idempotencyKey String @unique
+
+  // Additional information
+  customerNotes   String?
+  instructorNotes String?
+  internalNotes   String?
+  metadata        Json?
+
+  createdAt DateTime @default(now()) @db.Timestamptz(3)
+  updatedAt DateTime @updatedAt @db.Timestamptz(3)
+
+  participants PrivateLessonParticipant[]
+
+  @@index([customerId, status])
+  @@index([instructorId, startsAt, endsAt])
+  @@index([assistantId, startsAt, endsAt])
+  @@index([roomId, startsAt, endsAt])
+  @@index([purchaseId, status])
+  @@index([membershipEntitlementId, status])
+  @@index([status, holdExpiresAt])
+  @@index([status, startsAt])
+}
+
+// ==========================================
+// PRIVATE LESSON PARTICIPANTS
+// ==========================================
+
+enum PrivateLessonParticipantRole {
+  PRIMARY
+  PARTNER
+  PARTICIPANT
+}
+
+enum PrivateLessonParticipantStatus {
+  PENDING
+  CONFIRMED
+  ATTENDED
+  ABSENT
+  NO_SHOW
+  CANCELLED
+}
+
+model PrivateLessonParticipant {
+  id String @id @default(uuid())
+
+  // Private lesson reservation
+  reservationId String
+  reservation   PrivateLessonReservation @relation(fields: [reservationId], references: [id], onDelete: Restrict)
+
+  // Optional registered customer
+  userId String?
+  user   User?   @relation("PrivateLessonParticipants", fields: [userId], references: [id], onDelete: Restrict)
+
+  // Participant information
+  firstName String
+  lastName  String
+  email     String?
+  phone     String?
+
+  role PrivateLessonParticipantRole @default(PARTICIPANT)
+
+  status PrivateLessonParticipantStatus @default(PENDING)
+
+  // Optional dance experience
+  experienceLevel String?
+  danceRole       String?
+
+  // Attendance tracking
+  attendanceMarkedAt DateTime? @db.Timestamptz(3)
+
+  attendanceMarkedById String?
+  attendanceMarkedBy   User?   @relation("PrivateLessonParticipantAttendance", fields: [attendanceMarkedById], references: [id], onDelete: SetNull)
+
+  // Participant lifecycle
+  confirmedAt DateTime? @db.Timestamptz(3)
+  attendedAt  DateTime? @db.Timestamptz(3)
+  cancelledAt DateTime? @db.Timestamptz(3)
+
+  notes String?
+
+  createdAt DateTime @default(now()) @db.Timestamptz(3)
+  updatedAt DateTime @updatedAt @db.Timestamptz(3)
+
+  @@unique([reservationId, userId])
+  @@index([reservationId, status])
+  @@index([userId, status])
+  @@index([attendanceMarkedById])
 }
