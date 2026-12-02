@@ -11,7 +11,7 @@ import {
   XCircle,
 } from "lucide-react";
 
-const API = `${(import.meta.env.VITE_API_URL || "http://localhost:5000").replace(/\/$/, "")}/api/weekly-bookings`;
+const API = "/api/weekly-bookings";
 const money = (value) =>
   new Intl.NumberFormat("en-US", { style: "currency", currency: "USD" }).format(
     (Number(value) || 0) / 100,

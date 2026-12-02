@@ -14,9 +14,7 @@ import {
   Music2,
 } from "lucide-react";
 
-const API_URL =
-  import.meta.env.VITE_WEEKLY_CLASSES_URL ||
-  "/api/weekly-classes";
+const API_URL = "/api/weekly-classes";
 const DAYS = [
   "Monday",
   "Tuesday",

@@ -1,18 +1,48 @@
-import "dotenv/config";
-import { sendEmail } from "../services/emailService.js";
+import environment from "../config/env.js";
 
-const main = async () => {
-  process.env.EMAIL_ENABLED = "true";
+// ==========================================
+// LOCAL TEST ENVIRONMENT PROTECTION
+// ==========================================
 
-  const recipient = process.argv[2];
+if (!environment.isTest) {
+  console.error("[Safety] This script is restricted to local test mode.");
 
-  if (!recipient) {
-    throw new Error("Please provide an email address.");
+  process.exit(1);
+}
+
+const { sendEmail, isEmailEnabled } =
+  await import("../services/emailService.js");
+
+// ==========================================
+// EMAIL SAFETY TEST
+// ==========================================
+
+async function main() {
+  console.log("\n======================================");
+  console.log("FREEDOM DANCE STUDIO");
+  console.log("EMAIL SAFETY TEST");
+  console.log("======================================");
+
+  console.log("ENVIRONMENT: LOCAL TEST");
+
+  // ==========================================
+  // VERIFY EMAIL CONFIGURATION
+  // ==========================================
+
+  if (isEmailEnabled()) {
+    throw new Error("Safety check failed: email delivery is enabled.");
   }
 
+  console.log("[PASS] Email delivery is disabled.");
+
+  // ==========================================
+  // SIMULATED EMAIL REQUEST
+  // ==========================================
+
   const result = await sendEmail({
-    to: recipient,
-    subject: "Freedom Dance Studio - Email Test",
+    to: "test@example.invalid",
+
+    subject: "Freedom Dance Studio - Local Email Test",
 
     html: `
       <div style="
@@ -26,9 +56,11 @@ const main = async () => {
           Freedom Dance Studio
         </h1>
 
-        <h2>Congratulations!</h2>
+        <h2>Local Email Safety Test</h2>
 
-        <p>Our automated email system is working.</p>
+        <p>
+          This message must never be delivered.
+        </p>
 
         <p>
           3110 E Sunset Rd, Suite C<br/>
@@ -37,13 +69,44 @@ const main = async () => {
       </div>
     `,
 
-    text: "Freedom Dance Studio email system test.",
+    text: "Local test message. Delivery must be blocked.",
   });
 
-  console.log("Email result:", result);
-};
+  // ==========================================
+  // VERIFY DELIVERY WAS BLOCKED
+  // ==========================================
+
+  if (result.success !== false || result.skipped !== true) {
+    throw new Error(
+      "Safety check failed: email request was not blocked correctly.",
+    );
+  }
+
+  console.log("[PASS] Email request was blocked.");
+
+  console.log("\nEMAIL TEST RESULT\n");
+
+  console.table({
+    environment: environment.nodeEnv,
+    emailEnabled: isEmailEnabled(),
+    success: result.success,
+    skipped: result.skipped,
+    message: result.message,
+  });
+
+  // ==========================================
+  // FINAL RESULT
+  // ==========================================
+
+  console.log("\n======================================");
+
+  console.log("EMAIL SAFETY TEST PASSED");
+
+  console.log("======================================");
+}
 
 main().catch((error) => {
-  console.error("Email test failed:", error.message);
+  console.error("\n[FAIL] Email safety test failed:", error.message);
+
   process.exitCode = 1;
 });

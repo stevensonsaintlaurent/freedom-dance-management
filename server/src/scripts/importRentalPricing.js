@@ -1,4 +1,21 @@
-import prisma from "../lib/prisma.js";
+import environment from "../config/env.js";
+
+// ==========================================
+// LOCAL TEST ENVIRONMENT PROTECTION
+// ==========================================
+
+if (!environment.isTest) {
+  console.error("[Safety] Local test mode is required.");
+  process.exit(1);
+}
+
+const { default: prisma } = await import("../lib/prisma.js");
+
+const APPLY = process.argv.includes("--apply");
+
+// ==========================================
+// DEFAULT RENTAL POLICIES
+// ==========================================
 
 const defaultPolicies = {
   minimumMinutes: 60,
@@ -10,10 +27,12 @@ const defaultPolicies = {
   isActive: true,
 };
 
+// ==========================================
+// RENTAL PRICING RULES
+// ==========================================
+
 const pricingRules = [
-  // ==========================================
   // WEEKDAY PRICING
-  // ==========================================
 
   {
     name: "Weekday Morning",
@@ -40,9 +59,7 @@ const pricingRules = [
     hourlyRateCents: 5000,
   },
 
-  // ==========================================
   // WEEKEND PRICING
-  // ==========================================
 
   {
     name: "Weekend Morning",
@@ -69,9 +86,7 @@ const pricingRules = [
     hourlyRateCents: 7000,
   },
 
-  // ==========================================
   // ENTIRE STUDIO
-  // ==========================================
 
   {
     name: "Entire Studio Rental",
@@ -83,9 +98,7 @@ const pricingRules = [
     hourlyRateCents: 12000,
   },
 
-  // ==========================================
   // LARGE GROUP RENTAL
-  // ==========================================
 
   {
     name: "Large Group Rental",
@@ -99,9 +112,7 @@ const pricingRules = [
     minimumGuestCount: null,
   },
 
-  // ==========================================
   // AFTER-HOURS RENTALS
-  // ==========================================
 
   {
     name: "Single Room After Hours",
@@ -134,8 +145,39 @@ const pricingRules = [
   },
 ];
 
-const formatTime = (minutes) => {
-  if (minutes === 1440) return "12:00 AM (+1 day)";
+// ==========================================
+// DATABASE IDENTITY VERIFICATION
+// ==========================================
+
+async function verifyDatabase(db) {
+  const [connection] = await db.$queryRaw`
+    SELECT
+      current_database() AS database_name,
+      current_user AS database_user,
+      host(inet_server_addr()) AS server_address,
+      inet_server_port() AS server_port
+  `;
+
+  if (
+    connection.database_name !== "freedom_dance_studio_test" ||
+    connection.database_user !== "freedom_test_user" ||
+    !["127.0.0.1", "::1"].includes(connection.server_address) ||
+    Number(connection.server_port) !== 5432
+  ) {
+    throw new Error("Unsafe database connection.");
+  }
+
+  console.log("[PASS] Local test database verified.");
+}
+
+// ==========================================
+// FORMAT HELPERS
+// ==========================================
+
+function formatTime(minutes) {
+  if (minutes === 1440) {
+    return "12:00 AM (+1 day)";
+  }
 
   const hours = Math.floor(minutes / 60);
   const mins = minutes % 60;
@@ -144,68 +186,292 @@ const formatTime = (minutes) => {
     2,
     "0",
   )} ${hours >= 12 ? "PM" : "AM"}`;
-};
+}
+
+function formatMoney(cents) {
+  return `$${(cents / 100).toFixed(2)}`;
+}
+
+function formatRate(rule) {
+  if (rule.requiresQuote) {
+    return "Custom Quote";
+  }
+
+  if (rule.hourlyRateCents == null) {
+    return "Not configured";
+  }
+
+  return `${formatMoney(rule.hourlyRateCents)}/hr`;
+}
+
+function getRuleKey(rule) {
+  return [
+    rule.scope,
+    rule.dayType,
+    rule.startTimeMinutes,
+    rule.endTimeMinutes,
+  ].join(":");
+}
+
+// ==========================================
+// VALIDATE PRICING CONFIGURATION
+// ==========================================
+
+function validatePricingRules() {
+  const keys = new Set();
+
+  for (const input of pricingRules) {
+    const rule = {
+      ...defaultPolicies,
+      ...input,
+    };
+
+    const key = getRuleKey(rule);
+
+    if (keys.has(key)) {
+      throw new Error(`Duplicate pricing rule: ${rule.name}`);
+    }
+
+    keys.add(key);
+
+    if (
+      !Number.isInteger(rule.startTimeMinutes) ||
+      !Number.isInteger(rule.endTimeMinutes) ||
+      rule.startTimeMinutes < 0 ||
+      rule.endTimeMinutes > 1440 ||
+      rule.startTimeMinutes >= rule.endTimeMinutes
+    ) {
+      throw new Error(`Invalid pricing window: ${rule.name}`);
+    }
+
+    if (
+      !rule.requiresQuote &&
+      (!Number.isInteger(rule.hourlyRateCents) || rule.hourlyRateCents <= 0)
+    ) {
+      throw new Error(`Invalid hourly rate: ${rule.name}`);
+    }
+
+    if (rule.requiresQuote && rule.hourlyRateCents !== null) {
+      throw new Error(`Invalid quote configuration: ${rule.name}`);
+    }
+
+    if (!Number.isInteger(rule.cleaningFeeCents) || rule.cleaningFeeCents < 0) {
+      throw new Error(`Invalid cleaning fee: ${rule.name}`);
+    }
+
+    if (
+      !Number.isInteger(rule.depositBasisPoints) ||
+      rule.depositBasisPoints < 0 ||
+      rule.depositBasisPoints > 10000
+    ) {
+      throw new Error(`Invalid deposit policy: ${rule.name}`);
+    }
+
+    if (
+      !Number.isInteger(rule.minimumMinutes) ||
+      !Number.isInteger(rule.billingIncrementMinutes) ||
+      rule.minimumMinutes <= 0 ||
+      rule.billingIncrementMinutes <= 0
+    ) {
+      throw new Error(`Invalid billing policy: ${rule.name}`);
+    }
+  }
+
+  console.log("[PASS] Default pricing configuration validated.");
+}
+
+// ==========================================
+// IMPORT RENTAL PRICING
+// ==========================================
 
 async function main() {
-  console.log("\nImporting Freedom Dance Studio rental pricing...\n");
+  console.log("\n==========================================");
+  console.log("FREEDOM DANCE STUDIO");
+  console.log("LOCAL RENTAL PRICING IMPORT");
+  console.log("==========================================");
 
-  await prisma.$transaction(
-    pricingRules.map((rule) =>
-      prisma.rentalPricingRule.upsert({
-        where: {
-          scope_dayType_startTimeMinutes_endTimeMinutes: {
-            scope: rule.scope,
-            dayType: rule.dayType,
-            startTimeMinutes: rule.startTimeMinutes,
-            endTimeMinutes: rule.endTimeMinutes,
-          },
-        },
+  console.log("[Mode]", APPLY ? "APPLY" : "PREVIEW");
 
-        // Preserve existing manager-configured pricing.
-        update: {},
+  validatePricingRules();
 
-        create: {
+  const summary = await prisma.$transaction(
+    async (db) => {
+      if (!APPLY) {
+        await db.$executeRaw`SET TRANSACTION READ ONLY`;
+      }
+
+      await verifyDatabase(db);
+
+      const existingRules = await db.rentalPricingRule.findMany();
+
+      const existingByKey = new Map(
+        existingRules.map((rule) => [getRuleKey(rule), rule]),
+      );
+
+      let created = 0;
+      let preserved = 0;
+      let planned = 0;
+
+      const results = [];
+
+      for (const input of pricingRules) {
+        const rule = {
           ...defaultPolicies,
-          ...rule,
-        },
-      }),
-    ),
+          ...input,
+        };
+
+        const existing = existingByKey.get(getRuleKey(rule));
+
+        // ====================================
+        // PRESERVE EXISTING MANAGER PRICING
+        // ====================================
+
+        if (existing) {
+          preserved++;
+
+          results.push({
+            name: existing.name,
+            currentRate: formatRate(existing),
+            defaultRate: formatRate(rule),
+            action: "PRESERVE",
+          });
+
+          continue;
+        }
+
+        // ====================================
+        // PREVIEW MISSING PRICING RULES
+        // ====================================
+
+        if (!APPLY) {
+          planned++;
+
+          results.push({
+            name: rule.name,
+            currentRate: "Not configured",
+            defaultRate: formatRate(rule),
+            action: "WOULD CREATE",
+          });
+
+          continue;
+        }
+
+        // ====================================
+        // CREATE ONLY MISSING PRICING RULES
+        // ====================================
+
+        const result = await db.rentalPricingRule.create({
+          data: rule,
+        });
+
+        created++;
+
+        results.push({
+          name: result.name,
+          currentRate: formatRate(result),
+          defaultRate: formatRate(rule),
+          action: "CREATED",
+        });
+      }
+
+      console.log("\nPRICING IMPORT RESULTS");
+
+      console.table(results);
+
+      // ======================================
+      // FINAL DATABASE CONFIGURATION
+      // ======================================
+
+      const rules = await db.rentalPricingRule.findMany({
+        orderBy: [
+          { scope: "asc" },
+          { dayType: "asc" },
+          { startTimeMinutes: "asc" },
+        ],
+      });
+
+      console.log("\nEXISTING RENTAL PRICING");
+
+      console.table(
+        rules.map((rule) => ({
+          name: rule.name,
+          scope: rule.scope,
+          day: rule.dayType,
+          from: formatTime(rule.startTimeMinutes),
+          to: formatTime(rule.endTimeMinutes),
+          rate: formatRate(rule),
+          cleaning: formatMoney(rule.cleaningFeeCents),
+          deposit: `${rule.depositBasisPoints / 100}%`,
+          refundable: rule.depositRefundable,
+          minimumMinutes: rule.minimumMinutes,
+          billingIncrement: rule.billingIncrementMinutes,
+          status: rule.isActive ? "ACTIVE" : "INACTIVE",
+        })),
+      );
+
+      const finalKeys = new Set(rules.map(getRuleKey));
+
+      const missingRules = pricingRules.filter(
+        (rule) => !finalKeys.has(getRuleKey(rule)),
+      );
+
+      if (APPLY && missingRules.length > 0) {
+        throw new Error(
+          `Missing pricing rules: ${missingRules
+            .map((rule) => rule.name)
+            .join(", ")}`,
+        );
+      }
+
+      return {
+        expectedRules: pricingRules.length,
+        existingRules: existingRules.length,
+        created,
+        preserved,
+        planned,
+        totalRules: rules.length,
+        activeRules: rules.filter((rule) => rule.isActive).length,
+        inactiveRules: rules.filter((rule) => !rule.isActive).length,
+        remainingMissing: missingRules.length,
+      };
+    },
+    {
+      isolationLevel: "Serializable",
+      maxWait: 10000,
+      timeout: 30000,
+    },
   );
 
-  const rules = await prisma.rentalPricingRule.findMany({
-    orderBy: [
-      { scope: "asc" },
-      { dayType: "asc" },
-      { startTimeMinutes: "asc" },
-    ],
+  // ==========================================
+  // FINAL SUMMARY
+  // ==========================================
+
+  console.log("\nRENTAL PRICING IMPORT SUMMARY");
+
+  console.table({
+    mode: APPLY ? "APPLY" : "PREVIEW",
+    ...summary,
   });
 
-  console.table(
-    rules.map((rule) => ({
-      name: rule.name,
-      day: rule.dayType,
-      from: formatTime(rule.startTimeMinutes),
-      to: formatTime(rule.endTimeMinutes),
-      rate: rule.requiresQuote
-        ? "Custom Quote"
-        : rule.hourlyRateCents === null
-          ? "Not configured"
-          : `$${(rule.hourlyRateCents / 100).toFixed(2)}/hr`,
-      cleaning: `$${(rule.cleaningFeeCents / 100).toFixed(2)}`,
-      deposit: `${rule.depositBasisPoints / 100}%`,
-      status: rule.isActive ? "ACTIVE" : "INACTIVE",
-    })),
-  );
-
-  console.log(`\nTotal pricing rules in database: ${rules.length}`);
-  console.log("Rental pricing initialized successfully!\n");
+  if (!APPLY) {
+    console.log("\nPreview completed.");
+    console.log("No database records modified.");
+    console.log("Use --apply to create missing pricing rules.");
+  } else {
+    console.log("\nRental pricing initialization committed.");
+  }
 }
+
+// ==========================================
+// EXECUTION
+// ==========================================
 
 main()
   .catch((error) => {
-    console.error("Rental pricing import failed:", error);
+    console.error("[FAIL] Rental pricing import:", error.message);
     process.exitCode = 1;
   })
   .finally(async () => {
     await prisma.$disconnect();
+    console.log("[Database] Connection closed.");
   });

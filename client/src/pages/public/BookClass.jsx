@@ -11,7 +11,7 @@ import {
   UserRound,
 } from "lucide-react";
 
-const API_URL = import.meta.env.VITE_API_URL || "http://localhost:5000";
+const API_URL = "/api/weekly-bookings";
 
 const WEEKDAYS = [
   "SUNDAY",
@@ -159,7 +159,7 @@ export default function BookClass() {
     try {
       setLoading(true);
 
-      const response = await fetch(`${API_URL}/api/weekly-bookings`, {
+      const response = await fetch(API_URL, {
         method: "POST",
         headers: {
           "Content-Type": "application/json",

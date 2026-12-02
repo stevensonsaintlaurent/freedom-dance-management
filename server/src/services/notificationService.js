@@ -1,5 +1,10 @@
-import "dotenv/config";
+import environment from "../config/env.js";
 import { localToUtc } from "../utils/rentalDateTime.js";
+import { isSmsEnabled } from "./smsService.js";
+
+// ==========================================
+// STUDIO CONFIGURATION
+// ==========================================
 
 const STUDIO_NAME = "Freedom Dance Studio";
 
@@ -8,12 +13,18 @@ const STUDIO_ADDRESS = "3110 E Sunset Rd, Suite C, Las Vegas, NV 89120";
 const REMINDER_HOURS = [24, 2];
 
 // ==========================================
-// SMS CONFIGURATION
+// NOTIFICATION CONFIGURATION
 // ==========================================
 
-const isSmsEnabled = () => {
-  return process.env.SMS_ENABLED === "true";
+// Allow simulated SMS queue records in test mode.
+// Actual SMS delivery remains blocked by smsService.js.
+const canQueueSms = () => {
+  return environment.isTest || isSmsEnabled();
 };
+
+// ==========================================
+// DATE AND TIME FORMATTING
+// ==========================================
 
 const formatTime = (minutes) => {
   const hours = Math.floor(minutes / 60);
@@ -58,6 +69,13 @@ const queueDelivery = async (tx, options) => {
     ":",
   );
 
+  const deliveryPayload = environment.isTest
+    ? {
+        ...payload,
+        isTest: true,
+      }
+    : payload;
+
   return tx.notificationDelivery.upsert({
     where: { dedupeKey },
 
@@ -70,7 +88,7 @@ const queueDelivery = async (tx, options) => {
       channel,
       recipient,
       subject,
-      payload,
+      payload: deliveryPayload,
       dedupeKey,
       scheduledAt,
       nextAttemptAt: scheduledAt,
@@ -98,6 +116,7 @@ const getBookingDetails = async (tx, bookingId) => {
               lastName: true,
             },
           },
+
           room: true,
         },
       },
@@ -144,7 +163,12 @@ const getBookingDetails = async (tx, bookingId) => {
     status: booking.status,
   };
 
-  return { booking, weeklyClass, startsAt, payload };
+  return {
+    booking,
+    weeklyClass,
+    startsAt,
+    payload,
+  };
 };
 
 // ==========================================
@@ -162,6 +186,7 @@ const notifyStaff = async (tx, booking, weeklyClass, payload) => {
             in: ["MANAGER", "ADMIN"],
           },
         },
+
         {
           id: weeklyClass.instructorId,
           role: "INSTRUCTOR",
@@ -187,7 +212,7 @@ const notifyStaff = async (tx, booking, weeklyClass, payload) => {
   for (const user of staff) {
     const preferences = user.notificationPreference;
 
-    // Dashboard notification
+    // Dashboard notification.
     if (preferences?.dashboardEnabled !== false) {
       const dedupeKey = `${booking.id}:BOOKING_RECEIVED:${user.id}`;
 
@@ -208,7 +233,7 @@ const notifyStaff = async (tx, booking, weeklyClass, payload) => {
       });
     }
 
-    // Staff email
+    // Staff email.
     if (preferences?.emailEnabled !== false) {
       await queueDelivery(tx, {
         bookingId: booking.id,
@@ -216,7 +241,9 @@ const notifyStaff = async (tx, booking, weeklyClass, payload) => {
         type: "BOOKING_RECEIVED",
         channel: "EMAIL",
         recipient: user.email,
+
         subject: `New booking — ${weeklyClass.title}`,
+
         payload: {
           ...payload,
           audience: "STAFF",
@@ -225,9 +252,9 @@ const notifyStaff = async (tx, booking, weeklyClass, payload) => {
       });
     }
 
-    // Staff SMS — explicit consent required
+    // Staff SMS — explicit consent required.
     if (
-      isSmsEnabled() &&
+      canQueueSms() &&
       preferences?.smsEnabled === true &&
       preferences?.smsConsentAt &&
       user.phone
@@ -238,6 +265,7 @@ const notifyStaff = async (tx, booking, weeklyClass, payload) => {
         type: "BOOKING_RECEIVED",
         channel: "SMS",
         recipient: user.phone,
+
         payload: {
           ...payload,
           audience: "STAFF",
@@ -266,7 +294,7 @@ const notifyStudent = async (tx, booking, payload) => {
     audience: "STUDENT",
   };
 
-  // Email receipt
+  // Email receipt.
   await queueDelivery(tx, {
     bookingId: booking.id,
     type,
@@ -276,9 +304,9 @@ const notifyStudent = async (tx, booking, payload) => {
     payload: studentPayload,
   });
 
-  // SMS receipt
+  // SMS receipt — explicit consent required.
   if (
-    isSmsEnabled() &&
+    canQueueSms() &&
     booking.smsConsent === true &&
     booking.smsConsentAt &&
     booking.guestPhone
@@ -313,22 +341,24 @@ const scheduleReminders = async (tx, booking, startsAt, payload) => {
       classStartsAt: startsAt.toISOString(),
     };
 
-    // Email reminder
+    // Email reminder.
     await queueDelivery(tx, {
       bookingId: booking.id,
       type: "CLASS_REMINDER",
       channel: "EMAIL",
       recipient: booking.guestEmail,
+
       subject: `Class reminder — ${payload.classTitle}`,
+
       payload: reminderPayload,
       scheduledAt,
       expiresAt: startsAt,
       suffix: `${hours}h`,
     });
 
-    // SMS reminder
+    // SMS reminder — explicit consent required.
     if (
-      isSmsEnabled() &&
+      canQueueSms() &&
       booking.smsConsent === true &&
       booking.smsConsentAt &&
       booking.guestPhone
@@ -376,7 +406,9 @@ export const cancelBookingReminders = async (tx, bookingId) => {
   return tx.notificationDelivery.updateMany({
     where: {
       weeklyBookingId: bookingId,
+
       type: "CLASS_REMINDER",
+
       status: {
         in: ["PENDING", "FAILED"],
       },

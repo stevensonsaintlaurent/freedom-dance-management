@@ -1,0 +1,190 @@
+import { config } from "dotenv";
+import { fileURLToPath } from "node:url";
+
+// ==========================================
+// ENVIRONMENT SELECTION
+// ==========================================
+
+const isTest = process.env.NODE_ENV === "test";
+
+const envFile = isTest ? ".env.test" : ".env";
+
+const envPath = fileURLToPath(new URL(`../../${envFile}`, import.meta.url));
+
+// ==========================================
+// REMOVE INHERITED EXTERNAL CREDENTIALS
+// ==========================================
+
+const externalCredentialKeys = [
+  "OPENAI_API_KEY",
+  "RESEND_API_KEY",
+  "TWILIO_ACCOUNT_SID",
+  "TWILIO_AUTH_TOKEN",
+  "TWILIO_API_KEY",
+  "TWILIO_API_SECRET",
+  "TWILIO_PHONE_NUMBER",
+  "TWILIO_MESSAGING_SERVICE_SID",
+  "STRIPE_SECRET_KEY",
+  "STRIPE_API_KEY",
+  "STRIPE_WEBHOOK_SECRET",
+  "STRIPE_PUBLISHABLE_KEY",
+];
+
+function removeExternalCredentials() {
+  for (const key of externalCredentialKeys) {
+    delete process.env[key];
+  }
+}
+
+if (isTest) {
+  removeExternalCredentials();
+}
+
+// ==========================================
+// LOAD ENVIRONMENT CONFIGURATION
+// ==========================================
+
+const result = config({
+  path: envPath,
+  override: isTest,
+});
+
+if (isTest && (result.error || !result.parsed?.DATABASE_URL)) {
+  throw new Error("Missing test database configuration.");
+}
+
+if (!isTest && process.env.NODE_ENV === "test") {
+  throw new Error("Test mode must be selected before loading the application.");
+}
+
+if (!process.env.DATABASE_URL) {
+  throw new Error("DATABASE_URL is not configured.");
+}
+
+// ==========================================
+// VALIDATE LOCAL TEST DATABASE
+// ==========================================
+
+function validateTestDatabase(connectionString) {
+  let databaseUrl;
+
+  try {
+    databaseUrl = new URL(connectionString);
+  } catch {
+    throw new Error("Invalid test database connection string.");
+  }
+
+  const validProtocol = ["postgresql:", "postgres:"].includes(
+    databaseUrl.protocol,
+  );
+
+  const validHost = ["localhost", "127.0.0.1"].includes(databaseUrl.hostname);
+
+  const validDatabase = databaseUrl.pathname === "/freedom_dance_studio_test";
+
+  const validUser = databaseUrl.username === "freedom_test_user";
+
+  const validPort = databaseUrl.port === "5432";
+
+  const validParameters = [...databaseUrl.searchParams.entries()].every(
+    ([key, value]) => key === "schema" && value === "public",
+  );
+
+  if (
+    !validProtocol ||
+    !validHost ||
+    !validDatabase ||
+    !validUser ||
+    !validPort ||
+    !validParameters ||
+    !databaseUrl.password
+  ) {
+    throw new Error("Safety check failed: invalid local test database.");
+  }
+
+  return databaseUrl.toString();
+}
+
+// ==========================================
+// TEST ENVIRONMENT SAFETY
+// ==========================================
+
+if (isTest) {
+  process.env.DATABASE_URL = validateTestDatabase(result.parsed.DATABASE_URL);
+
+  // Remove credentials that may have been
+  // accidentally included in .env.test.
+
+  removeExternalCredentials();
+
+  // Force isolated application configuration.
+
+  process.env.NODE_ENV = "test";
+  process.env.PORT = "5001";
+
+  process.env.CLIENT_URL = "http://localhost:5173";
+
+  // Disable external services.
+
+  process.env.AI_ENABLED = "false";
+  process.env.EMAIL_ENABLED = "false";
+  process.env.SMS_ENABLED = "false";
+
+  process.env.NOTIFICATION_WORKER_ENABLED = "false";
+
+  process.env.STRIPE_ENABLED = "false";
+
+  process.env.PAYMENTS_ENABLED = "false";
+
+  console.log("[Environment] LOCAL TEST MODE");
+  console.log("[Database] Local PostgreSQL");
+  console.log("[Email] Disabled");
+  console.log("[SMS] Disabled");
+  console.log("[AI] Disabled");
+  console.log("[Notification Worker] Disabled");
+  console.log("[Stripe] Disabled");
+  console.log("[Payments] Disabled");
+} else {
+  console.log("[Environment] Default configuration");
+}
+
+// ==========================================
+// VALIDATE SERVER PORT
+// ==========================================
+
+const port = Number(process.env.PORT || 5000);
+
+if (!Number.isInteger(port) || port <= 0 || port > 65535) {
+  throw new Error("Invalid server port.");
+}
+
+// ==========================================
+// IMMUTABLE ENVIRONMENT CONFIGURATION
+// ==========================================
+
+export const environment = Object.freeze({
+  nodeEnv: process.env.NODE_ENV || "development",
+
+  isTest,
+
+  isProduction: !isTest && process.env.NODE_ENV === "production",
+
+  port,
+
+  clientUrl: process.env.CLIENT_URL || "http://localhost:5173",
+
+  emailEnabled: !isTest && process.env.EMAIL_ENABLED === "true",
+
+  smsEnabled: !isTest && process.env.SMS_ENABLED === "true",
+
+  aiEnabled: !isTest && process.env.AI_ENABLED === "true",
+
+  notificationWorkerEnabled:
+    !isTest && process.env.NOTIFICATION_WORKER_ENABLED === "true",
+
+  stripeEnabled: !isTest && process.env.STRIPE_ENABLED === "true",
+
+  paymentsEnabled: !isTest && process.env.PAYMENTS_ENABLED === "true",
+});
+
+export default environment;

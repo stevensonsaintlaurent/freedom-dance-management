@@ -1,9 +1,10 @@
-import "dotenv/config";
+import environment from "./config/env.js";
+
 import express from "express";
 import cors from "cors";
 import cookieParser from "cookie-parser";
 
-import prisma from "./lib/prisma.js";
+import prisma, { verifyTestDatabase } from "./lib/prisma.js";
 
 // ==========================================
 // ROUTES
@@ -47,11 +48,14 @@ import {
 
 const app = express();
 
-const PORT = process.env.PORT || 5000;
+const PORT = environment.port;
+const CLIENT_URL = environment.clientUrl;
 
-const CLIENT_URL = process.env.CLIENT_URL || "http://localhost:5173";
+let server = null;
+let shuttingDown = false;
+let testDatabaseVerified = false;
 
-if (process.env.NODE_ENV === "production") {
+if (environment.isProduction) {
   app.set("trust proxy", 1);
 }
 
@@ -80,6 +84,19 @@ app.get("/api/health", (req, res) => {
   res.json({
     success: true,
     message: "Freedom Dance Studio API is running!",
+
+    ...(environment.isTest
+      ? {
+          environment: "test",
+          databaseVerified: testDatabaseVerified,
+          emailEnabled: environment.emailEnabled,
+          smsEnabled: environment.smsEnabled,
+          aiEnabled: environment.aiEnabled,
+          stripeEnabled: environment.stripeEnabled,
+          paymentsEnabled: environment.paymentsEnabled,
+          notificationWorkerEnabled: environment.notificationWorkerEnabled,
+        }
+      : {}),
   });
 });
 
@@ -110,26 +127,19 @@ app.use("/api/rental-categories", rentalCategoryRoutes);
 app.use("/api/rental-pricing", rentalPricingRoutes);
 app.use("/api/availability", availabilityRoutes);
 app.use("/api/operating-hours", operatingHoursRoutes);
+
+// ==========================================
+// EVENT MANAGEMENT
+// ==========================================
+
 app.use("/api/events", eventRoutes);
 
-console.log("SERVER FILE:", import.meta.url);
-console.log("PROCESS ID:", process.pid);
-
-console.log("REGISTERED EVENT ROUTES:");
-
-console.table(
-  eventRoutes.stack
-    .filter((layer) => layer.route)
-    .map((layer) => ({
-      path: layer.route.path,
-      methods: Object.keys(layer.route.methods).join(", ").toUpperCase(),
-    })),
-);
 // ==========================================
 // NOTIFICATION MANAGEMENT
 // ==========================================
 
 app.use("/api/notifications", notificationRoutes);
+
 app.use("/api/notification-preferences", notificationPreferenceRoutes);
 
 // ==========================================
@@ -146,29 +156,133 @@ app.use((req, res) => {
 app.use(errorMiddleware);
 
 // ==========================================
-// START SERVER
+// VERIFY TEST ENVIRONMENT SAFETY
 // ==========================================
 
-const server = app.listen(PORT, () => {
-  console.log(`Server running on http://localhost:${PORT}`);
+async function verifyStartupSafety() {
+  if (!environment.isTest) {
+    return;
+  }
 
-  startNotificationWorker();
-});
+  console.log("\n==========================================");
+  console.log("LOCAL TEST STARTUP SAFETY CHECK");
+  console.log("==========================================");
+
+  if (PORT !== 5001) {
+    throw new Error("Invalid local test server port.");
+  }
+
+  if (CLIENT_URL !== "http://localhost:5173") {
+    throw new Error("Invalid local test client URL.");
+  }
+
+  const externalServices = {
+    email: environment.emailEnabled,
+    sms: environment.smsEnabled,
+    ai: environment.aiEnabled,
+    stripe: environment.stripeEnabled,
+    payments: environment.paymentsEnabled,
+    notificationWorker: environment.notificationWorkerEnabled,
+  };
+
+  for (const [service, enabled] of Object.entries(externalServices)) {
+    if (enabled !== false) {
+      throw new Error(`Unsafe test configuration: ${service} is not disabled.`);
+    }
+
+    console.log(`[PASS] ${service}: disabled`);
+  }
+
+  const externalFlags = [
+    "EMAIL_ENABLED",
+    "SMS_ENABLED",
+    "AI_ENABLED",
+    "STRIPE_ENABLED",
+    "PAYMENTS_ENABLED",
+    "NOTIFICATION_WORKER_ENABLED",
+  ];
+
+  for (const flag of externalFlags) {
+    if (process.env[flag] !== "false") {
+      throw new Error(`Unsafe environment flag: ${flag}`);
+    }
+  }
+
+  // Verify the actual PostgreSQL connection.
+
+  await verifyTestDatabase();
+
+  testDatabaseVerified = true;
+
+  console.log("[PASS] Test server port verified.");
+  console.log("[PASS] Test client URL verified.");
+  console.log("[PASS] External service flags verified.");
+  console.log("[PASS] Startup safety verification completed.");
+}
+
+// ==========================================
+// SERVER STARTUP
+// ==========================================
+
+async function startServer() {
+  // Do not accept requests until test safety
+  // verification has completed successfully.
+
+  await verifyStartupSafety();
+
+  await new Promise((resolve, reject) => {
+    const onListening = () => {
+      server.removeListener("error", reject);
+      resolve();
+    };
+
+    server = environment.isTest
+      ? app.listen(PORT, "127.0.0.1", onListening)
+      : app.listen(PORT, onListening);
+
+    server.once("error", reject);
+  });
+
+  console.log("");
+  console.log("==========================================");
+  console.log(" FREEDOM DANCE STUDIO API");
+  console.log("==========================================");
+
+  console.log(
+    ` Server: http://${environment.isTest ? "127.0.0.1" : "localhost"}:${PORT}`,
+  );
+
+  console.log(` Environment: ${environment.nodeEnv}`);
+  console.log(` Client: ${CLIENT_URL}`);
+
+  if (environment.isTest) {
+    console.log(" Database: Local PostgreSQL");
+    console.log(" Database verified: YES");
+    console.log(" External services: DISABLED");
+  }
+
+  console.log("==========================================");
+  console.log("");
+
+  if (environment.isTest) {
+    console.log("[Notification Worker] Disabled in test mode");
+  } else {
+    startNotificationWorker();
+  }
+}
 
 // ==========================================
 // GRACEFUL SHUTDOWN
 // ==========================================
 
-let shuttingDown = false;
-
-const shutdown = async (signal) => {
+async function shutdown(signal, exitCode = 0) {
   if (shuttingDown) {
     return;
   }
 
   shuttingDown = true;
 
-  console.log(`\n${signal} received. Shutting down...`);
+  console.log(`\n${signal}: shutting down...`);
 
   const forceShutdown = setTimeout(() => {
     console.error("Graceful shutdown timed out.");
@@ -180,6 +294,11 @@ const shutdown = async (signal) => {
       stopNotificationWorker(),
 
       new Promise((resolve, reject) => {
+        if (!server || !server.listening) {
+          resolve();
+          return;
+        }
+
         server.close((error) => {
           if (error) {
             reject(error);
@@ -196,7 +315,7 @@ const shutdown = async (signal) => {
 
     console.log("Server shut down successfully.");
 
-    process.exit(0);
+    process.exit(exitCode);
   } catch (error) {
     clearTimeout(forceShutdown);
 
@@ -204,7 +323,23 @@ const shutdown = async (signal) => {
 
     process.exit(1);
   }
-};
+}
 
-process.on("SIGINT", () => shutdown("SIGINT"));
-process.on("SIGTERM", () => shutdown("SIGTERM"));
+// ==========================================
+// INITIALIZE APPLICATION
+// ==========================================
+
+try {
+  await startServer();
+
+  process.on("SIGINT", () => shutdown("SIGINT"));
+  process.on("SIGTERM", () => shutdown("SIGTERM"));
+} catch (error) {
+  console.error(
+    "[STARTUP FAILED]",
+    error.code || "STARTUP_ERROR",
+    error.message,
+  );
+
+  await shutdown("Startup failure", 1);
+}

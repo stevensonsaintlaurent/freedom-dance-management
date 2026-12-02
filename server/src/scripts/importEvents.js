@@ -1,5 +1,49 @@
-import "dotenv/config";
-import prisma from "../lib/prisma.js";
+import environment from "../config/env.js";
+
+// ==========================================
+// LOCAL TEST ENVIRONMENT PROTECTION
+// ==========================================
+
+if (!environment.isTest) {
+  console.error(
+    "[Safety] Event imports are restricted to local test mode.",
+  );
+
+  console.error(
+    "[Safety] No database changes were made.",
+  );
+
+  process.exit(1);
+}
+
+const { default: prisma } = await import("../lib/prisma.js");
+
+// ==========================================
+// VERIFY DATABASE IDENTITY
+// ==========================================
+
+async function verifyDatabase(db) {
+  const [connection] = await db.$queryRaw`
+    SELECT
+      current_database() AS database_name,
+      current_user AS database_user,
+      host(inet_server_addr()) AS server_address,
+      inet_server_port() AS server_port
+  `;
+
+  if (
+    connection.database_name !== "freedom_dance_studio_test" ||
+    connection.database_user !== "freedom_test_user" ||
+    !["127.0.0.1", "::1"].includes(connection.server_address) ||
+    Number(connection.server_port) !== 5432
+  ) {
+    throw new Error(
+      "Database safety verification failed. Import blocked.",
+    );
+  }
+
+  console.log("[PASS] Local test database verified.");
+}
 
 const apply = process.argv.includes("--apply");
 
@@ -203,6 +247,8 @@ const events = [
 // ==========================================
 
 async function previewEvents() {
+  await verifyDatabase(prisma);
+
   const summary = [];
 
   for (const event of events) {
@@ -229,6 +275,8 @@ async function previewEvents() {
 async function importEvents() {
   return prisma.$transaction(
     async (tx) => {
+      await verifyDatabase(tx);
+
       const summary = [];
 
       for (const source of events) {
@@ -347,3 +395,4 @@ main()
   .finally(async () => {
     await prisma.$disconnect();
   });
+

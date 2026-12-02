@@ -1,7 +1,79 @@
-import "dotenv/config";
-import prisma from "../lib/prisma.js";
-import { weeklySchedule } from "../data/weeklySchedule.js";
-import { validateWeeklyScheduleImport } from "../services/weeklyClassService.js";
+import environment from "../config/env.js";
+
+// ======================================================
+// LOCAL TEST ENVIRONMENT PROTECTION
+// ======================================================
+
+if (!environment.isTest) {
+  console.error(
+    "[Safety] Weekly schedule imports are restricted to local test mode.",
+  );
+
+  console.error(
+    "[Safety] No database changes were made.",
+  );
+
+  process.exit(1);
+}
+
+// Load dependencies only after verifying test mode.
+
+const { default: prisma } = await import(
+  "../lib/prisma.js"
+);
+
+const { weeklySchedule } = await import(
+  "../data/weeklySchedule.js"
+);
+
+const { validateWeeklyScheduleImport } = await import(
+  "../services/weeklyClassService.js"
+);
+
+// ======================================================
+// VERIFY DATABASE IDENTITY
+// ======================================================
+
+async function verifyDatabase(tx) {
+  const [connection] = await tx.$queryRaw`
+    SELECT
+      current_database() AS database_name,
+      current_user AS database_user,
+      host(inet_server_addr()) AS server_address,
+      inet_server_port() AS server_port
+  `;
+
+  const validDatabase =
+    connection.database_name ===
+    "freedom_dance_studio_test";
+
+  const validUser =
+    connection.database_user ===
+    "freedom_test_user";
+
+  const validAddress = [
+    "127.0.0.1",
+    "::1",
+  ].includes(connection.server_address);
+
+  const validPort =
+    Number(connection.server_port) === 5432;
+
+  if (
+    !validDatabase ||
+    !validUser ||
+    !validAddress ||
+    !validPort
+  ) {
+    throw new Error(
+      "Database safety verification failed. Schedule import blocked.",
+    );
+  }
+
+  console.log(
+    "[PASS] Local test database verified.",
+  );
+}
 
 // ======================================================
 // CONFIGURATION
@@ -221,6 +293,7 @@ async function main() {
   console.log("WEEKLY SCHEDULE IMPORT");
   console.log("======================================");
 
+  console.log("ENVIRONMENT: LOCAL TEST");
   console.log(apply ? "MODE: APPLY" : "MODE: PREVIEW ONLY");
 
   console.log(`Source activities: ${weeklySchedule.length}\n`);
@@ -230,6 +303,8 @@ async function main() {
   const result = await prisma
     .$transaction(
       async (tx) => {
+        await verifyDatabase(tx);
+
         // ==============================================
         // LOAD EXISTING DATA
         // ==============================================
@@ -694,3 +769,4 @@ main()
   .finally(async () => {
     await prisma.$disconnect();
   });
+

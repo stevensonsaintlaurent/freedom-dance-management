@@ -1,29 +1,94 @@
-import "dotenv/config";
-import { sendSms } from "../services/smsService.js";
+import environment from "../config/env.js";
 
-const main = async () => {
-  // Enable SMS only for this test process.
-  process.env.SMS_ENABLED = "true";
+// ==========================================
+// LOCAL TEST ENVIRONMENT PROTECTION
+// ==========================================
 
-  const recipient = process.argv[2];
+if (!environment.isTest) {
+  console.error("[Safety] This script is restricted to local test mode.");
 
-  if (!recipient) {
-    throw new Error("Please provide a phone number.");
+  process.exit(1);
+}
+
+const { sendSms, isSmsEnabled } = await import("../services/smsService.js");
+
+// ==========================================
+// SMS SAFETY TEST
+// ==========================================
+
+async function main() {
+  console.log("\n======================================");
+  console.log("FREEDOM DANCE STUDIO");
+  console.log("SMS SAFETY TEST");
+  console.log("======================================");
+
+  console.log("ENVIRONMENT: LOCAL TEST");
+
+  // ==========================================
+  // VERIFY SMS CONFIGURATION
+  // ==========================================
+
+  if (isSmsEnabled()) {
+    throw new Error("Safety check failed: SMS delivery is enabled.");
   }
 
+  console.log("[PASS] SMS delivery is disabled.");
+
+  // ==========================================
+  // SIMULATED SMS REQUEST
+  // ==========================================
+
   const result = await sendSms({
-    to: recipient,
+    to: "+17025550100",
 
     body:
-      "Freedom Dance Studio: This is a test of our automated " +
-      "booking and reminder system. Questions? Call 725-724-0962. " +
-      "Reply STOP to opt out.",
+      "Freedom Dance Studio: Local safety test. " +
+      "This message must never be delivered.",
   });
 
-  console.log("SMS result:", result);
-};
+  // ==========================================
+  // VERIFY DELIVERY WAS BLOCKED
+  // ==========================================
+
+  if (result.success !== false || result.skipped !== true) {
+    throw new Error(
+      "Safety check failed: SMS request was not blocked correctly.",
+    );
+  }
+
+  console.log("[PASS] SMS request was blocked.");
+
+  // ==========================================
+  // DISPLAY TEST RESULTS
+  // ==========================================
+
+  console.log("\nSMS TEST RESULT\n");
+
+  console.table({
+    environment: environment.nodeEnv,
+    smsEnabled: isSmsEnabled(),
+    success: result.success,
+    skipped: result.skipped,
+    message: result.message,
+  });
+
+  // ==========================================
+  // FINAL RESULT
+  // ==========================================
+
+  console.log("\n======================================");
+
+  console.log("SMS SAFETY TEST PASSED");
+
+  console.log("======================================");
+}
+
+// ==========================================
+// EXECUTE TEST
+// ==========================================
 
 main().catch((error) => {
-  console.error("SMS test failed:", error.message);
+  console.error("\n[FAIL] SMS safety test failed:", error.message);
+
   process.exitCode = 1;
 });

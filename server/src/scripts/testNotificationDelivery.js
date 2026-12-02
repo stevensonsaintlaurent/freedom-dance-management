@@ -1,138 +1,194 @@
-import "dotenv/config";
+import environment from "../config/env.js";
 
-import prisma from "../lib/prisma.js";
+if (!environment.isTest) {
+  console.error("[Safety] Local test mode is required.");
+  process.exit(1);
+}
 
-import { processNotificationDelivery } from "../services/notificationDeliveryService.js";
+const { default: prisma } = await import("../lib/prisma.js");
+
+const { processNotificationDelivery, processPendingNotifications } =
+  await import("../services/notificationDeliveryService.js");
+
+const { isEmailEnabled } = await import("../services/emailService.js");
+
+const { isSmsEnabled } = await import("../services/smsService.js");
 
 // ==========================================
-// CONTROLLED EMAIL DELIVERY TEST
+// DATABASE SAFETY
 // ==========================================
 
-const main = async () => {
-  const recipient = process.argv[2]?.trim();
-  const deliveryId = process.argv[3]?.trim();
+async function verifyDatabase() {
+  const [db] = await prisma.$queryRaw`
+    SELECT
+      current_database() AS database_name,
+      current_user AS database_user,
+      host(inet_server_addr()) AS server_address,
+      inet_server_port() AS server_port
+  `;
 
-  if (!recipient) {
-    throw new Error("Please provide your email address.");
+  if (
+    db.database_name !== "freedom_dance_studio_test" ||
+    db.database_user !== "freedom_test_user" ||
+    !["127.0.0.1", "::1"].includes(db.server_address) ||
+    Number(db.server_port) !== 5432
+  ) {
+    throw new Error("Unsafe database connection.");
   }
 
-  // Preview matching notifications.
-  const deliveries = await prisma.notificationDelivery.findMany({
-    where: {
-      recipient,
-      channel: "EMAIL",
+  console.log("[PASS] Local test database verified.");
+}
 
-      status: {
-        in: ["PENDING", "FAILED"],
-      },
+// ==========================================
+// QUEUE SNAPSHOT
+// ==========================================
 
-      scheduledAt: {
-        lte: new Date(),
-      },
-
-      nextAttemptAt: {
-        lte: new Date(),
-      },
-    },
-
+async function getQueueSnapshot() {
+  return prisma.notificationDelivery.findMany({
     orderBy: {
-      createdAt: "desc",
-    },
-
-    take: 20,
-
-    select: {
-      id: true,
-      type: true,
-      subject: true,
-      status: true,
-      recipient: true,
-      scheduledAt: true,
-      attemptCount: true,
-      maxAttempts: true,
+      id: "asc",
     },
   });
+}
 
-  if (!deliveries.length) {
-    console.log("No eligible email notifications found for this address.");
+// ==========================================
+// MAIN SAFETY TEST
+// ==========================================
 
-    return;
+async function main() {
+  console.log("\nFREEDOM DANCE STUDIO");
+  console.log("NOTIFICATION DELIVERY SAFETY TEST\n");
+
+  await verifyDatabase();
+
+  if (
+    isEmailEnabled() ||
+    isSmsEnabled() ||
+    environment.notificationWorkerEnabled
+  ) {
+    throw new Error("External notification delivery must be disabled.");
   }
 
-  // Without an ID, only display the queue.
-  // No email will be sent.
+  console.log("[PASS] Email disabled.");
+  console.log("[PASS] SMS disabled.");
+  console.log("[PASS] Notification worker disabled.");
 
-  if (!deliveryId) {
-    console.log("\nAVAILABLE NOTIFICATIONS\n");
+  const before = await getQueueSnapshot();
 
-    console.table(deliveries);
+  const selected = before.find((delivery) =>
+    ["PENDING", "FAILED"].includes(delivery.status),
+  );
 
-    console.log("\nPreview only. No emails were sent.");
+  const deliveryId = selected?.id || "00000000-0000-4000-8000-000000000000";
 
-    console.log(
-      "Run the command again with a notification ID to send one email.",
-    );
+  // ==========================================
+  // TEST ATTEMPTED ENVIRONMENT OVERRIDES
+  // ==========================================
 
-    return;
+  const previousEmail = process.env.EMAIL_ENABLED;
+  const previousSms = process.env.SMS_ENABLED;
+
+  let individualResult;
+  let batchResult;
+
+  try {
+    // Deliberately attempt to override the flags.
+    // Test-mode protections must still block delivery.
+
+    process.env.EMAIL_ENABLED = "true";
+    process.env.SMS_ENABLED = "true";
+
+    if (isEmailEnabled() || isSmsEnabled()) {
+      throw new Error("Safety failure: environment override enabled delivery.");
+    }
+
+    console.log("[PASS] Delivery overrides rejected.");
+
+    individualResult = await processNotificationDelivery(deliveryId);
+
+    batchResult = await processPendingNotifications({
+      recipient: "test@example.invalid",
+      createdAfter: new Date(0),
+      limit: 10,
+    });
+  } finally {
+    if (previousEmail === undefined) {
+      delete process.env.EMAIL_ENABLED;
+    } else {
+      process.env.EMAIL_ENABLED = previousEmail;
+    }
+
+    if (previousSms === undefined) {
+      delete process.env.SMS_ENABLED;
+    } else {
+      process.env.SMS_ENABLED = previousSms;
+    }
   }
 
-  const selected = deliveries.find((delivery) => delivery.id === deliveryId);
+  // ==========================================
+  // VERIFY QUEUE PRESERVATION
+  // ==========================================
+
+  // Verify that individual delivery was blocked.
+  if (individualResult?.status !== "SKIPPED") {
+    throw new Error("Safety failure: individual notification was not skipped.");
+  }
+
+  console.log("[PASS] Individual notification delivery blocked.");
+
+  // Verify that batch processing performed no operations.
+  const expectedZeroFields = [
+    "processed",
+    "sent",
+    "failed",
+    "cancelled",
+    "skipped",
+    "reviewRequired",
+  ];
+
+  for (const field of expectedZeroFields) {
+    if (batchResult?.[field] !== 0) {
+      throw new Error(`Safety failure: unexpected batch result for ${field}.`);
+    }
+  }
+
+  console.log("[PASS] Batch notification processing blocked.");
+
+  const after = await getQueueSnapshot();
+
+  if (JSON.stringify(before) !== JSON.stringify(after)) {
+    throw new Error("Safety failure: notification records were modified.");
+  }
+
+  console.log("[PASS] Notification queue unchanged.");
+
+  console.log("\nIndividual result:", individualResult);
+  console.log("\nBatch result:", batchResult);
+
+  console.table({
+    environment: environment.nodeEnv,
+    database: "freedom_dance_studio_test",
+    emailEnabled: isEmailEnabled(),
+    smsEnabled: isSmsEnabled(),
+    workerEnabled: environment.notificationWorkerEnabled,
+    notificationsBefore: before.length,
+    notificationsAfter: after.length,
+    existingRecordTested: Boolean(selected),
+    queueUnchanged: true,
+  });
 
   if (!selected) {
-    throw new Error(
-      "The selected notification is not eligible for this recipient.",
+    console.log(
+      "[INFO] Repeat this test after creating synthetic notifications.",
     );
   }
 
-  if (selected.attemptCount >= selected.maxAttempts) {
-    throw new Error("This notification has reached its retry limit.");
-  }
-
-  // Enable email only for this test process.
-
-  process.env.EMAIL_ENABLED = "true";
-  process.env.SMS_ENABLED = "false";
-
-  console.log("\nPROCESSING TEST NOTIFICATION\n");
-
-  console.log({
-    id: selected.id,
-    recipient: selected.recipient,
-    type: selected.type,
-    subject: selected.subject,
-  });
-
-  const result = await processNotificationDelivery(selected.id);
-
-  console.log("\nDELIVERY RESULT:");
-
-  console.log(result);
-
-  const updated = await prisma.notificationDelivery.findUnique({
-    where: {
-      id: selected.id,
-    },
-
-    select: {
-      id: true,
-      status: true,
-      provider: true,
-      providerMessageId: true,
-      attemptCount: true,
-      sentAt: true,
-      lastError: true,
-    },
-  });
-
-  console.log("\nUPDATED DATABASE RECORD:");
-
-  console.log(updated);
-};
+  console.log("\nNOTIFICATION SAFETY CHECK PASSED");
+}
 
 main()
   .catch((error) => {
-    console.error("Notification test failed:", error.message);
-
+    console.error("[FAIL]", error.message);
     process.exitCode = 1;
   })
   .finally(async () => {

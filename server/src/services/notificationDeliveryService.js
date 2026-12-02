@@ -1,4 +1,4 @@
-import "dotenv/config";
+import environment from "../config/env.js";
 import { randomUUID } from "node:crypto";
 
 import prisma from "../lib/prisma.js";
@@ -22,6 +22,8 @@ const RETRY_DELAY_MS = 60 * 1000;
 // ==========================================
 
 const getEnabledChannels = () => {
+  if (environment.isTest) return [];
+
   const channels = [];
 
   if (process.env.EMAIL_ENABLED === "true") {
@@ -77,6 +79,10 @@ const cancelDelivery = async (delivery, reason) => {
 // ==========================================
 
 const validateDelivery = async (delivery) => {
+  if (delivery.payload?.isTest === true) {
+    return "Test notification must never be delivered.";
+  }
+
   const now = new Date();
 
   if (delivery.expiresAt && delivery.expiresAt <= now) {
@@ -608,3 +614,4 @@ export const inspectInterruptedDeliveries = async () => {
 
   return deliveries;
 };
+
