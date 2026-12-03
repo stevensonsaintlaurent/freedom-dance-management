@@ -18,6 +18,7 @@ import {
 // ======================================================
 
 const BLOCKING_RENTAL_STATUSES = ["PENDING", "APPROVED", "CONFIRMED"];
+
 const BLOCKING_EVENT_STATUSES = ["DRAFT", "PUBLISHED"];
 
 // ======================================================
@@ -116,15 +117,18 @@ export const getDailyAvailability = async (date, db = prisma) => {
 
   const { startsAt, endsAt } = getDayRange(date);
 
+  // IMPORTANT:
+  // The destructuring order must match the query order.
+
   const [
     rooms,
+    eventSessions,
     weeklyClasses,
     danceClasses,
     rentals,
     roomBlocks,
     studioCancellations,
     classCancellations,
-    eventSessions,
   ] = await Promise.all([
     // Active studio rooms
     db.studioRoom.findMany({
@@ -188,10 +192,12 @@ export const getDailyAvailability = async (date, db = prisma) => {
     db.weeklyClass.findMany({
       where: {
         isActive: true,
+
         dayOfWeek: {
           in: [dayOfWeek, previousDayOfWeek],
         },
       },
+
       select: {
         id: true,
         title: true,
@@ -206,13 +212,16 @@ export const getDailyAvailability = async (date, db = prisma) => {
     db.danceClass.findMany({
       where: {
         isActive: true,
+
         startsAt: {
           lt: endsAt,
         },
+
         endsAt: {
           gt: startsAt,
         },
       },
+
       select: {
         id: true,
         title: true,
@@ -228,24 +237,29 @@ export const getDailyAvailability = async (date, db = prisma) => {
         status: {
           in: BLOCKING_RENTAL_STATUSES,
         },
+
         startsAt: {
           lt: endsAt,
         },
+
         endsAt: {
           gt: startsAt,
         },
       },
+
       select: {
         id: true,
         reference: true,
         status: true,
         startsAt: true,
         endsAt: true,
+
         category: {
           select: {
             name: true,
           },
         },
+
         rooms: {
           select: {
             roomId: true,
@@ -258,13 +272,16 @@ export const getDailyAvailability = async (date, db = prisma) => {
     db.roomBlock.findMany({
       where: {
         isActive: true,
+
         startsAt: {
           lt: endsAt,
         },
+
         endsAt: {
           gt: startsAt,
         },
       },
+
       select: {
         id: true,
         roomId: true,
@@ -278,10 +295,12 @@ export const getDailyAvailability = async (date, db = prisma) => {
     db.studioCancellation.findMany({
       where: {
         isActive: true,
+
         classDate: {
           in: [parseDate(date), parseDate(previousDate)],
         },
       },
+
       select: {
         classDate: true,
       },
@@ -291,10 +310,12 @@ export const getDailyAvailability = async (date, db = prisma) => {
     db.classCancellation.findMany({
       where: {
         isActive: true,
+
         classDate: {
           in: [parseDate(date), parseDate(previousDate)],
         },
       },
+
       select: {
         weeklyClassId: true,
         classDate: true,
@@ -360,7 +381,9 @@ export const getDailyAvailability = async (date, db = prisma) => {
         id: `${weeklyClass.id}:${occurrenceDate}`,
         type: "WEEKLY_CLASS",
         title: weeklyClass.title,
+
         roomIds: unassigned ? allRoomIds : [weeklyClass.roomId],
+
         startsAt: classStart,
         endsAt: classEnd,
         unassigned,
@@ -380,7 +403,9 @@ export const getDailyAvailability = async (date, db = prisma) => {
         id: danceClass.id,
         type: "DANCE_CLASS",
         title: danceClass.title,
+
         roomIds: unassigned ? allRoomIds : [danceClass.roomId],
+
         startsAt: danceClass.startsAt,
         endsAt: danceClass.endsAt,
         unassigned,
@@ -402,7 +427,9 @@ export const getDailyAvailability = async (date, db = prisma) => {
         id: rental.id,
         type: "RENTAL",
         title: rental.category?.name || "Studio Rental",
+
         roomIds: unassigned ? allRoomIds : assignedRoomIds,
+
         startsAt: rental.startsAt,
         endsAt: rental.endsAt,
         status: rental.status,
@@ -427,8 +454,6 @@ export const getDailyAvailability = async (date, db = prisma) => {
       }),
     );
   }
-
-  events.sort((a, b) => a.startsAt.getTime() - b.startsAt.getTime());
 
   // ====================================================
   // SPECIAL EVENT SESSIONS
@@ -457,18 +482,32 @@ export const getDailyAvailability = async (date, db = prisma) => {
   }
 
   // ====================================================
+  // SORT ALL SCHEDULED EVENTS
+  // ====================================================
+
+  events.sort((a, b) => a.startsAt.getTime() - b.startsAt.getTime());
+
+  // ====================================================
   // ORGANIZE EVENTS BY ROOM
   // ====================================================
 
   const roomSchedules = rooms.map((room) => ({
     id: room.id,
+
     name: room.name,
+
     capacity: room.capacity,
+
     areaSquareFeet: room.areaSquareFeet,
+
     operatingHours: getOperatingHours(room, date),
 
     events: events.filter((event) => event.roomIds.includes(room.id)),
   }));
+
+  // ====================================================
+  // RETURN DAILY AVAILABILITY
+  // ====================================================
 
   return {
     date,
@@ -476,6 +515,7 @@ export const getDailyAvailability = async (date, db = prisma) => {
     timeZone: TIME_ZONE,
     startsAt,
     endsAt,
+
     rooms: roomSchedules,
 
     summary: {
@@ -508,12 +548,16 @@ export const getPublicDailyAvailability = async (date) => {
 
   return {
     date: calendar.date,
+
     dayOfWeek: calendar.dayOfWeek,
+
     timeZone: calendar.timeZone,
 
     rooms: calendar.rooms.map((room) => ({
       id: room.id,
+
       name: room.name,
+
       operatingHours: room.operatingHours,
 
       // Do not expose private event information.
@@ -554,6 +598,7 @@ export const checkAvailability = async (
   }
 
   const startsAt = localToUtc(date, startMinutes);
+
   const endsAt = localToUtc(date, endMinutes);
 
   if (startsAt <= new Date()) {
@@ -584,6 +629,10 @@ export const checkAvailability = async (
     return room;
   });
 
+  // ====================================================
+  // CHECK ROOM CONFLICTS AND OPERATING HOURS
+  // ====================================================
+
   const roomResults = selectedRooms.map((room) => {
     const conflicts = room.events.filter((event) =>
       overlaps(startsAt, endsAt, event.startsAt, event.endsAt),
@@ -607,10 +656,15 @@ export const checkAvailability = async (
 
     return {
       roomId: room.id,
+
       roomName: room.name,
+
       status,
+
       available: status === "AVAILABLE",
+
       hasConflict,
+
       withinOperatingHours,
 
       conflicts: conflicts.map((event) => ({
@@ -619,6 +673,10 @@ export const checkAvailability = async (
       })),
     };
   });
+
+  // ====================================================
+  // DETERMINE OVERALL AVAILABILITY
+  // ====================================================
 
   const unavailable = roomResults.some((room) => room.status === "UNAVAILABLE");
 
@@ -632,15 +690,27 @@ export const checkAvailability = async (
       ? "REQUIRES_REVIEW"
       : "AVAILABLE";
 
+  // ====================================================
+  // RETURN AVAILABILITY RESULT
+  // ====================================================
+
   return {
     date,
+
     timeZone: TIME_ZONE,
+
     startsAt,
+
     endsAt,
+
     durationMinutes: duration,
+
     entireStudio,
+
     status,
+
     available: status === "AVAILABLE",
+
     rooms: roomResults,
 
     message:
