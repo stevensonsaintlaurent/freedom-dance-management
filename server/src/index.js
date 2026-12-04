@@ -26,7 +26,11 @@ import operatingHoursRoutes from "./routes/operatingHoursRoutes.js";
 import notificationRoutes from "./routes/notificationRoutes.js";
 import notificationPreferenceRoutes from "./routes/notificationPreferenceRoutes.js";
 import eventRoutes from "./routes/eventRoutes.js";
-
+import checkoutRoutes from "./routes/checkoutRoutes.js";
+import orderRoutes from "./routes/orderRoutes.js";
+import paymentRoutes from "./routes/paymentRoutes.js";
+import membershipPlanRoutes from "./routes/membershipPlanRoutes.js";
+import membershipRoutes from "./routes/membershipRoutes.js";
 // ==========================================
 // MIDDLEWARE
 // ==========================================
@@ -127,6 +131,11 @@ app.use("/api/rental-categories", rentalCategoryRoutes);
 app.use("/api/rental-pricing", rentalPricingRoutes);
 app.use("/api/availability", availabilityRoutes);
 app.use("/api/operating-hours", operatingHoursRoutes);
+app.use("/api/checkout", checkoutRoutes);
+app.use("/api/orders", orderRoutes);
+app.use("/api/payments", paymentRoutes);
+app.use("/api/membership-plans", membershipPlanRoutes);
+app.use("/api/memberships", membershipRoutes);
 
 // ==========================================
 // EVENT MANAGEMENT
@@ -343,3 +352,4 @@ try {
 
   await shutdown("Startup failure", 1);
 }
+

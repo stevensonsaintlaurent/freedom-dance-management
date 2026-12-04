@@ -1,0 +1,1983 @@
+========================================
+../client/src/data/plans.js
+========================================
+export const pricingCategories = [
+  { id: "all", label: "All Plans" },
+  { id: "group", label: "Group Classes" },
+  { id: "private", label: "Private Lessons" },
+  { id: "couples", label: "Couples Programs" },
+  { id: "instructor", label: "Instructor Program" },
+];
+
+export const plans = [
+  // ==========================================
+  // GROUP CLASSES
+  // ==========================================
+
+  {
+    id: 10,
+    slug: "first-class-free",
+    name: "First Class Free",
+    category: "group",
+    price: "FREE",
+    priceCents: 0,
+    period: "/first class",
+
+    description:
+      "Discover your passion for dance with your first beginner class at Freedom Dance Studio.",
+
+    features: [
+      "For New Students",
+      "One Free Beginner Group Class",
+      "No Dance Experience Required",
+      "Professional Dance Instructors",
+      "Friendly and Welcoming Community",
+      "Online Reservation Recommended",
+    ],
+
+    button: "Book Your Free Class",
+    action: "schedule",
+    popular: false,
+    special: true,
+    badge: "NEW STUDENTS",
+  },
+
+  {
+    id: 0,
+    slug: "online-drop-in",
+    name: "Online Drop-In",
+    category: "group",
+    price: "$20",
+    priceCents: 2000,
+    regularPriceCents: 3000,
+    regularPrice: "$30",
+    period: "/class",
+
+    description:
+      "Reserve your dance class online and save $10 compared to our regular walk-in price.",
+
+    features: [
+      "1 Group Dance Class",
+      "Save $10 When You Reserve Online",
+      "Regular Walk-In Price: $30",
+      "Professional Dance Instructor",
+      "Beginner to Advanced Levels",
+      "No Monthly Commitment",
+      "Choose Your Preferred Dance Style",
+    ],
+
+    button: "Reserve Online",
+    action: "schedule",
+    popular: false,
+    special: false,
+    badge: "ONLINE SAVINGS",
+  },
+
+  {
+    id: 1,
+    slug: "monthly-basic",
+    name: "Monthly Basic",
+    category: "group",
+    price: "$79",
+    priceCents: 7900,
+    period: "/month",
+
+    description:
+      "Build your dance foundation with consistent weekly training at your own pace.",
+
+    features: [
+      "1 Group Class Per Week",
+      "4 Group Classes Per Month",
+      "Free Ladies Styling",
+      "Beginner Friendly",
+      "Professional Dance Instruction",
+      "Supportive Dance Community",
+    ],
+
+    button: "Choose Basic",
+    action: "inquiry",
+    popular: false,
+    special: false,
+  },
+
+  {
+    id: 2,
+    slug: "monthly-plus",
+    name: "Monthly Plus",
+    category: "group",
+    price: "$99",
+    priceCents: 9900,
+    period: "/month",
+
+    description:
+      "Enjoy more dancing, greater flexibility, and more opportunities to improve your skills.",
+
+    features: [
+      "8 Group Classes Per Month",
+      "Access to Classes on Selected Days",
+      "Free Ladies Styling",
+      "Multiple Dance Styles",
+      "Professional Dance Instruction",
+      "More Opportunities to Practice",
+    ],
+
+    button: "Choose Plus",
+    action: "inquiry",
+    popular: true,
+    special: false,
+    badge: "MOST POPULAR",
+  },
+
+  {
+    id: 3,
+    slug: "unlimited-membership",
+    name: "Unlimited Membership",
+    category: "group",
+    price: "$125",
+    priceCents: 12500,
+    period: "/month",
+
+    description:
+      "Dance without limits, improve faster, and become part of our growing dance community.",
+
+    features: [
+      "Unlimited Freedom Group Classes",
+      "Social Dance Nights",
+      "Free Ladies Styling",
+      "Salsa, Bachata, Kizomba & More",
+      "All Dance Levels Welcome",
+      "Train Multiple Days Per Week",
+    ],
+
+    button: "Go Unlimited",
+    action: "inquiry",
+    popular: false,
+    special: true,
+    badge: "BEST VALUE",
+  },
+
+  // ==========================================
+  // INDIVIDUAL PRIVATE LESSONS
+  // ==========================================
+
+  {
+    id: 5,
+    slug: "individual-private-lesson",
+    name: "Individual Private Lesson",
+    category: "private",
+    price: "$85",
+    priceCents: 8500,
+    period: "/session",
+
+    description:
+      "Accelerate your progress with personalized one-on-one dance instruction.",
+
+    features: [
+      "Dedicated Private Instructor",
+      "Customized Dance Training",
+      "Flexible Scheduling",
+      "Individual Progress Tracking",
+      "Technique & Musicality",
+      "Beginner to Advanced Levels",
+    ],
+
+    button: "Book Private Lesson",
+    action: "inquiry",
+    popular: false,
+    special: false,
+  },
+
+  {
+    id: 8,
+    slug: "individual-monthly-special",
+    name: "Individual Monthly Special",
+    category: "private",
+    price: "$150",
+    priceCents: 15000,
+    period: "/month",
+
+    description:
+      "Combine personalized private instruction with unlimited group classes at Freedom Dance Studio.",
+
+    features: [
+      "1 Hour of Private Training Per Month",
+      "Unlimited Freedom Group Classes",
+      "One-on-One Coaching",
+      "Participating Professional Instructors",
+      "Beginner to Advanced Levels",
+      "Salsa, Bachata, Kizomba & More",
+      "Personalized Dance Training",
+      "For Individual Students",
+    ],
+
+    button: "Claim This Special",
+    action: "inquiry",
+    popular: false,
+    special: true,
+    badge: "SPECIAL OF THE YEAR",
+  },
+
+  // ==========================================
+  // COUPLES PRIVATE LESSONS
+  // ==========================================
+
+  {
+    id: 6,
+    slug: "couples-private-lesson",
+    name: "Couples Private Lesson",
+    category: "couples",
+    price: "$125",
+    priceCents: 12500,
+    period: "/hour",
+
+    description:
+      "Share a memorable dance experience with personalized private instruction for two.",
+
+    features: [
+      "1 Hour of Private Dance Instruction",
+      "Designed for Two People",
+      "Customized Training",
+      "Lead & Follow Techniques",
+      "Partner Connection",
+      "Flexible Scheduling",
+      "No Experience Required",
+    ],
+
+    button: "Book Couples Lesson",
+    action: "inquiry",
+    popular: false,
+    special: false,
+  },
+
+  {
+    id: 7,
+    slug: "zero-to-hero-couples",
+    name: "From Zero to Hero — Couples",
+    category: "couples",
+    price: "$650",
+    priceCents: 65000,
+    period: "/3 months",
+
+    description:
+      "A structured three-month couples program designed to develop confidence, technique, and connection on the dance floor.",
+
+    features: [
+      "3-Month Couples Dance Program",
+      "1 Hour of Couples Private Lessons Per Week",
+      "No Experience Required",
+      "Unlimited Group Classes",
+      "Step-by-Step Dance Training",
+      "Lead & Follow Techniques",
+      "Confidence & Partner Connection",
+      "Personalized Progress Tracking",
+    ],
+
+    button: "Start Your Dance Journey",
+    action: "inquiry",
+    popular: false,
+    special: true,
+    badge: "COUPLES SPECIAL",
+  },
+
+  {
+    id: 9,
+    slug: "zero-to-hero-couples-vip",
+    name: "From Zero to Hero — Couples VIP",
+    category: "couples",
+    price: "$450",
+    priceCents: 45000,
+    period: "/month",
+
+    description:
+      "An exclusive couples dance experience with personalized coaching from Steven and his assistant.",
+
+    features: [
+      "2 Hours of Private Lessons Every Week",
+      "8 Hours of Private Training Per Month",
+      "Personal Coaching with Steven",
+      "Assistant Instructor",
+      "Unlimited Freedom Group Classes",
+      "No Dance Experience Required",
+      "Lead & Follow Techniques",
+      "Musicality, Connection & Confidence",
+      "Personalized Couples Training Plan",
+      "Learn Salsa, Bachata & More",
+    ],
+
+    button: "Start Your VIP Journey",
+    action: "inquiry",
+    popular: false,
+    special: true,
+    badge: "VIP COUPLES PROGRAM",
+  },
+
+  // ==========================================
+  // INDEPENDENT INSTRUCTOR PROGRAM
+  // ==========================================
+
+  {
+    id: 11,
+    slug: "independent-instructor-program",
+    name: "Independent Instructor Program",
+    category: "instructor",
+    price: "$150",
+    priceCents: 15000,
+    period: "/month",
+
+    description:
+      "Grow your dance business and share your passion with your own students at Freedom Dance Studio.",
+
+    features: [
+      "2 Hours of Studio Access Per Week",
+      "Host Your Own Dance Classes",
+      "Practice and Rehearse",
+      "Professional Dance Studio Environment",
+      "Build Your Own Dance Community",
+      "Connect with Other Dance Instructors",
+      "Studio Time Subject to Availability",
+    ],
+
+    button: "Become an Independent Instructor",
+    action: "inquiry",
+    popular: false,
+    special: true,
+    badge: "INSTRUCTOR SPECIAL",
+  },
+];
+
+// ==========================================
+// STUDIO PRICING CONFIGURATION
+// ==========================================
+
+export const studioPricing = {
+  currency: "USD",
+
+  firstBeginnerClassFree: true,
+
+  onlineDropInCents: 2000,
+  walkInDropInCents: 3000,
+
+  onlineSavingsCents: 1000,
+
+  monthlyBasicCents: 7900,
+  monthlyPlusCents: 9900,
+  unlimitedMembershipCents: 12500,
+
+  individualPrivateCents: 8500,
+  couplesPrivateCents: 12500,
+
+  individualMonthlySpecialCents: 15000,
+  couplesProgramCents: 65000,
+  couplesVipCents: 45000,
+
+  instructorProgramCents: 15000,
+
+  whatsappNumber: "17257240962",
+};
+
+export const formatPrice = (priceCents) => {
+  return new Intl.NumberFormat("en-US", {
+    style: "currency",
+    currency: studioPricing.currency,
+    maximumFractionDigits: 2,
+  }).format(priceCents / 100);
+};
+
+========================================
+src/services/checkoutService.js
+========================================
+import { createHash, randomUUID } from "node:crypto";
+
+import prisma from "../lib/prisma.js";
+
+import {
+  calculateCheckoutQuote,
+  CheckoutError,
+} from "./checkoutPricingService.js";
+
+import { ensureSessionAvailable } from "./weeklyBookingService.js";
+
+import { createBookingNotifications } from "./notificationService.js";
+
+import { createCheckoutSchema } from "../validators/checkoutValidator.js";
+
+import { localToUtc } from "../utils/rentalDateTime.js";
+
+// ==========================================
+// CONFIGURATION
+// ==========================================
+
+const ACTIVE_BOOKING_STATUSES = ["PENDING", "CONFIRMED"];
+
+const ORDER_INCLUDE = {
+  items: {
+    include: {
+      weeklyClassBooking: true,
+    },
+    orderBy: {
+      createdAt: "asc",
+    },
+  },
+};
+
+// ==========================================
+// REQUEST VALIDATION
+// ==========================================
+
+const validateRequest = (input) => {
+  const result = createCheckoutSchema.safeParse(input);
+
+  if (!result.success) {
+    throw new CheckoutError(
+      "Invalid checkout request.",
+      400,
+      "INVALID_CHECKOUT_REQUEST",
+    );
+  }
+
+  return result.data;
+};
+
+// ==========================================
+// REQUEST HASH
+// ==========================================
+
+const createRequestHash = (request) => {
+  const normalized = {
+    customer: {
+      firstName: request.customer.firstName,
+      lastName: request.customer.lastName,
+      email: request.customer.email,
+      phone: request.customer.phone,
+    },
+
+    items: request.items
+      .map((item) => ({
+        type: item.type,
+        productId: item.productId,
+        serviceDate: item.serviceDate ?? null,
+        quantity: item.quantity,
+      }))
+      .sort((a, b) => JSON.stringify(a).localeCompare(JSON.stringify(b))),
+
+    paymentMethod: request.paymentMethod,
+
+    marketingConsent: request.marketingConsent,
+
+    notes: request.notes ?? null,
+  };
+
+  return createHash("sha256").update(JSON.stringify(normalized)).digest("hex");
+};
+
+// ==========================================
+// ORDER REFERENCE
+// ==========================================
+
+const createOrderReference = () => {
+  const date = new Date().toISOString().slice(0, 10).replaceAll("-", "");
+
+  return `FDS-ORD-${date}-${randomUUID()}`;
+};
+
+// ==========================================
+// DUPLICATE REQUEST PROTECTION
+// ==========================================
+
+const verifyExistingOrder = (existing, requestHash) => {
+  if (existing.requestHash !== requestHash) {
+    throw new CheckoutError(
+      "This checkout request ID has already been used.",
+      409,
+      "IDEMPOTENCY_CONFLICT",
+    );
+  }
+
+  return {
+    order: existing,
+    reused: true,
+  };
+};
+
+// ==========================================
+// SHARED SCHEDULING ERROR MAPPING
+// ==========================================
+
+const mapSchedulingError = (error) => {
+  const messages = {
+    CLASS_NOT_AVAILABLE: "This class is no longer available.",
+
+    INVALID_CLASS_DAY: "The selected date does not match the class schedule.",
+
+    STUDIO_CANCELLED: "The studio is closed on the selected date.",
+
+    CLASS_CANCELLED: "The selected class has been cancelled.",
+
+    INVALID_CLASS_SCHEDULE: "The class schedule is invalid.",
+
+    ROOM_NOT_AVAILABLE: "The assigned room is unavailable.",
+
+    EVENT_CONFLICT: "The class conflicts with a special event.",
+
+    ROOM_SCHEDULE_CONFLICT: "The class conflicts with another studio activity.",
+  };
+
+  if (Object.hasOwn(messages, error.message)) {
+    return new CheckoutError(messages[error.message], 409, error.message);
+  }
+
+  return error;
+};
+
+// ==========================================
+// VERIFY CLASS RESERVATION
+// ==========================================
+
+const verifyClassReservation = async (tx, item, customer) => {
+  try {
+    await ensureSessionAvailable(tx, item.productId, item.serviceDate);
+  } catch (error) {
+    throw mapSchedulingError(error);
+  }
+
+  const date = item.serviceDate.toISOString().slice(0, 10);
+
+  const startsAt = localToUtc(date, item.metadata.startTimeMinutes);
+
+  if (startsAt.getTime() <= Date.now()) {
+    throw new CheckoutError(
+      "This class has already started.",
+      409,
+      "CLASS_ALREADY_STARTED",
+    );
+  }
+
+  const existingBooking = await tx.weeklyClassBooking.findFirst({
+    where: {
+      weeklyClassId: item.productId,
+
+      classDate: item.serviceDate,
+
+      guestEmail: customer.email,
+
+      status: {
+        in: ACTIVE_BOOKING_STATUSES,
+      },
+    },
+
+    select: {
+      id: true,
+    },
+  });
+
+  if (existingBooking) {
+    throw new CheckoutError(
+      "You already have an active reservation for this class.",
+      409,
+      "ALREADY_BOOKED",
+    );
+  }
+
+  return startsAt;
+};
+
+// ==========================================
+// CREATE WEEKLY CLASS ORDER ITEM
+// ==========================================
+
+const createWeeklyClassItem = async (tx, order, item, request, startsAt) => {
+  const endsAt = new Date(
+    startsAt.getTime() + item.metadata.durationMinutes * 60000,
+  );
+
+  const orderItem = await tx.orderItem.create({
+    data: {
+      orderId: order.id,
+
+      type: "WEEKLY_CLASS",
+
+      productId: item.productId,
+
+      title: item.title,
+      description: item.description,
+
+      quantity: 1,
+
+      unitPriceCents: item.unitPriceCents,
+      subtotalCents: item.subtotalCents,
+      discountCents: item.discountCents,
+      taxCents: item.taxCents,
+      totalCents: item.totalCents,
+
+      serviceDate: item.serviceDate,
+
+      startsAt,
+      endsAt,
+
+      status: "RESERVED",
+
+      metadata: item.metadata,
+    },
+  });
+
+  const booking = await tx.weeklyClassBooking.create({
+    data: {
+      bookingReference: order.reference,
+
+      guestFirstName: request.customer.firstName,
+
+      guestLastName: request.customer.lastName,
+
+      guestEmail: request.customer.email,
+
+      guestPhone: request.customer.phone,
+
+      weeklyClassId: item.productId,
+
+      classDate: item.serviceDate,
+
+      status: "PENDING",
+
+      priceCents: item.totalCents,
+
+      marketingConsent: request.marketingConsent,
+
+      smsConsent: false,
+
+      notes: request.notes ?? null,
+
+      orderItemId: orderItem.id,
+    },
+  });
+
+  await createBookingNotifications(tx, booking.id);
+
+  return booking;
+};
+
+// ==========================================
+// CREATE CHECKOUT ORDER
+// ==========================================
+
+export const createCheckoutOrder = async (input) => {
+  const request = validateRequest(input);
+
+  // Online payments are not implemented yet.
+
+  if (request.paymentMethod !== "PAY_AT_STUDIO") {
+    throw new CheckoutError(
+      "Online payments are not available yet.",
+      503,
+      "ONLINE_PAYMENT_DISABLED",
+    );
+  }
+
+  // Membership fulfillment will be implemented
+  // in a separate development phase.
+
+  if (request.items.some((item) => item.type !== "WEEKLY_CLASS")) {
+    throw new CheckoutError(
+      "This product cannot be purchased yet.",
+      400,
+      "PRODUCT_NOT_READY",
+    );
+  }
+
+  // Marketing consent requires versioned
+  // consent collection before activation.
+
+  if (request.marketingConsent) {
+    throw new CheckoutError(
+      "Marketing subscriptions are not available yet.",
+      400,
+      "MARKETING_CONSENT_DISABLED",
+    );
+  }
+
+  const requestHash = createRequestHash(request);
+
+  try {
+    return await prisma.$transaction(
+      async (tx) => {
+        // ----------------------------------
+        // Idempotency protection
+        // ----------------------------------
+
+        const existing = await tx.order.findUnique({
+          where: {
+            idempotencyKey: request.idempotencyKey,
+          },
+
+          include: ORDER_INCLUDE,
+        });
+
+        if (existing) {
+          return verifyExistingOrder(existing, requestHash);
+        }
+
+        // ----------------------------------
+        // Server-side pricing and capacity
+        // ----------------------------------
+
+        const quote = await calculateCheckoutQuote(request.items, tx);
+
+        // ----------------------------------
+        // Validate all reservations
+        // ----------------------------------
+
+        const validatedItems = [];
+
+        for (const item of quote.items) {
+          const startsAt = await verifyClassReservation(
+            tx,
+            item,
+            request.customer,
+          );
+
+          validatedItems.push({
+            item,
+            startsAt,
+          });
+        }
+
+        // ----------------------------------
+        // Create parent order
+        // ----------------------------------
+
+        const order = await tx.order.create({
+          data: {
+            reference: createOrderReference(),
+
+            guestFirstName: request.customer.firstName,
+
+            guestLastName: request.customer.lastName,
+
+            guestEmail: request.customer.email,
+
+            guestPhone: request.customer.phone,
+
+            status: "PENDING",
+
+            paymentStatus: "UNPAID",
+
+            paymentMethod: "PAY_AT_STUDIO",
+
+            currency: quote.currency,
+
+            subtotalCents: quote.subtotalCents,
+
+            discountCents: quote.discountCents,
+
+            taxCents: quote.taxCents,
+
+            totalCents: quote.totalCents,
+
+            paidCents: 0,
+            refundedCents: 0,
+
+            marketingConsent: false,
+            smsConsent: false,
+            checkoutReminderConsent: false,
+
+            idempotencyKey: request.idempotencyKey,
+
+            requestHash,
+          },
+        });
+
+        // ----------------------------------
+        // Create linked reservations
+        // ----------------------------------
+
+        for (const { item, startsAt } of validatedItems) {
+          await createWeeklyClassItem(tx, order, item, request, startsAt);
+        }
+
+        // ----------------------------------
+        // Return completed transaction data
+        // ----------------------------------
+
+        const created = await tx.order.findUniqueOrThrow({
+          where: {
+            id: order.id,
+          },
+
+          include: ORDER_INCLUDE,
+        });
+
+        return {
+          order: created,
+          reused: false,
+        };
+      },
+
+      {
+        isolationLevel: "Serializable",
+        maxWait: 10000,
+        timeout: 60000,
+      },
+    );
+  } catch (error) {
+    if (error.code === "P2034" || error.code === "P2002") {
+      // A concurrent request may have already
+      // completed the same checkout.
+
+      const existing = await prisma.order.findUnique({
+        where: {
+          idempotencyKey: request.idempotencyKey,
+        },
+
+        include: ORDER_INCLUDE,
+      });
+
+      if (existing) {
+        return verifyExistingOrder(existing, requestHash);
+      }
+
+      throw new CheckoutError(
+        "Checkout availability changed. Please try again.",
+        409,
+        "CHECKOUT_CONFLICT",
+      );
+    }
+
+    throw error;
+  }
+};
+
+========================================
+src/services/checkoutPricingService.js
+========================================
+import prisma from "../lib/prisma.js";
+
+// ==========================================
+// CHECKOUT CONFIGURATION
+// ==========================================
+
+const CURRENCY = "USD";
+
+const MAX_CART_ITEMS = 10;
+
+const MAX_TOTAL_CENTS = 2147483647;
+
+const SUPPORTED_ITEM_TYPES = ["WEEKLY_CLASS", "MEMBERSHIP"];
+
+// ==========================================
+// CHECKOUT ERRORS
+// ==========================================
+
+export class CheckoutError extends Error {
+  constructor(message, statusCode = 400, code = "CHECKOUT_ERROR") {
+    super(message);
+
+    this.name = "CheckoutError";
+    this.statusCode = statusCode;
+    this.status = statusCode;
+    this.code = code;
+  }
+}
+
+// ==========================================
+// MONEY VALIDATION
+// ==========================================
+
+const validateMoney = (amount) => {
+  if (!Number.isSafeInteger(amount) || amount < 0 || amount > MAX_TOTAL_CENTS) {
+    throw new CheckoutError("Invalid product price.", 409, "INVALID_PRICE");
+  }
+
+  return amount;
+};
+
+// ==========================================
+// PRODUCT ID VALIDATION
+// ==========================================
+
+const validateProductId = (productId) => {
+  if (
+    typeof productId !== "string" ||
+    !productId.trim() ||
+    productId.length > 128
+  ) {
+    throw new CheckoutError(
+      "A valid product ID is required.",
+      400,
+      "INVALID_PRODUCT_ID",
+    );
+  }
+
+  return productId.trim();
+};
+
+// ==========================================
+// DATE VALIDATION
+// ==========================================
+
+const parseServiceDate = (value) => {
+  if (typeof value !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(value)) {
+    throw new CheckoutError(
+      "A valid class date is required.",
+      400,
+      "INVALID_SERVICE_DATE",
+    );
+  }
+
+  const date = new Date(`${value}T00:00:00.000Z`);
+
+  if (
+    Number.isNaN(date.getTime()) ||
+    date.toISOString().slice(0, 10) !== value
+  ) {
+    throw new CheckoutError("Invalid class date.", 400, "INVALID_SERVICE_DATE");
+  }
+
+  return date;
+};
+
+const getTodayInVegas = () => {
+  const parts = new Intl.DateTimeFormat("en-US", {
+    timeZone: "America/Los_Angeles",
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+  }).formatToParts(new Date());
+
+  const values = Object.fromEntries(
+    parts.map(({ type, value }) => [type, value]),
+  );
+
+  return `${values.year}-${values.month}-${values.day}`;
+};
+
+const DAY_NAMES = [
+  "SUNDAY",
+  "MONDAY",
+  "TUESDAY",
+  "WEDNESDAY",
+  "THURSDAY",
+  "FRIDAY",
+  "SATURDAY",
+];
+
+// ==========================================
+// BUILD PRICED ITEM
+// ==========================================
+
+const buildPricedItem = ({
+  type,
+  productId,
+  title,
+  description = null,
+  quantity = 1,
+  unitPriceCents,
+  serviceDate = null,
+  metadata = {},
+}) => {
+  validateMoney(unitPriceCents);
+
+  const subtotalCents = validateMoney(unitPriceCents * quantity);
+
+  return {
+    type,
+    productId,
+    title,
+    description,
+    quantity,
+    currency: CURRENCY,
+    unitPriceCents,
+    subtotalCents,
+    discountCents: 0,
+    taxCents: 0,
+    totalCents: subtotalCents,
+    serviceDate,
+    metadata,
+  };
+};
+
+// ==========================================
+// WEEKLY CLASS PRICING
+// ==========================================
+
+const priceWeeklyClass = async (db, item) => {
+  const productId = validateProductId(item.productId);
+
+  const serviceDate = parseServiceDate(item.serviceDate);
+
+  const dateString = serviceDate.toISOString().slice(0, 10);
+
+  if (dateString < getTodayInVegas()) {
+    throw new CheckoutError(
+      "Cannot book a class in the past.",
+      400,
+      "PAST_CLASS_DATE",
+    );
+  }
+
+  const weeklyClass = await db.weeklyClass.findUnique({
+    where: {
+      id: productId,
+    },
+
+    select: {
+      id: true,
+      title: true,
+      description: true,
+      priceCents: true,
+      capacity: true,
+      isActive: true,
+      dayOfWeek: true,
+      startTimeMinutes: true,
+      durationMinutes: true,
+      instructorId: true,
+      roomId: true,
+    },
+  });
+
+  if (!weeklyClass || !weeklyClass.isActive) {
+    throw new CheckoutError(
+      "This class is no longer available.",
+      404,
+      "CLASS_NOT_AVAILABLE",
+    );
+  }
+
+  const expectedDay = DAY_NAMES[serviceDate.getUTCDay()];
+
+  if (weeklyClass.dayOfWeek !== expectedDay) {
+    throw new CheckoutError(
+      "The selected date does not match the class schedule.",
+      400,
+      "INVALID_CLASS_DAY",
+    );
+  }
+
+  const [studioCancellation, classCancellation, reserved] = await Promise.all([
+    db.studioCancellation.findFirst({
+      where: {
+        classDate: serviceDate,
+        isActive: true,
+      },
+    }),
+
+    db.classCancellation.findFirst({
+      where: {
+        weeklyClassId: productId,
+        classDate: serviceDate,
+        isActive: true,
+      },
+    }),
+
+    db.weeklyClassBooking.count({
+      where: {
+        weeklyClassId: productId,
+        classDate: serviceDate,
+
+        status: {
+          in: ["PENDING", "CONFIRMED"],
+        },
+      },
+    }),
+  ]);
+
+  if (studioCancellation || classCancellation) {
+    throw new CheckoutError(
+      "The selected class has been cancelled.",
+      409,
+      "CLASS_CANCELLED",
+    );
+  }
+
+  if (reserved >= weeklyClass.capacity) {
+    throw new CheckoutError(
+      "The selected class is fully booked.",
+      409,
+      "CLASS_FULL",
+    );
+  }
+
+  return buildPricedItem({
+    type: "WEEKLY_CLASS",
+    productId: weeklyClass.id,
+    title: weeklyClass.title,
+    description: weeklyClass.description,
+    quantity: 1,
+    unitPriceCents: weeklyClass.priceCents,
+    serviceDate,
+
+    metadata: {
+      dayOfWeek: weeklyClass.dayOfWeek,
+      startTimeMinutes: weeklyClass.startTimeMinutes,
+      durationMinutes: weeklyClass.durationMinutes,
+      instructorId: weeklyClass.instructorId,
+      roomId: weeklyClass.roomId,
+    },
+  });
+};
+
+// ==========================================
+// MEMBERSHIP PRICING
+// ==========================================
+
+const priceMembership = async (db, item) => {
+  const productId = validateProductId(item.productId);
+
+  const plan = await db.membershipPlan.findUnique({
+    where: {
+      id: productId,
+    },
+
+    select: {
+      id: true,
+      name: true,
+      description: true,
+      type: true,
+      priceCents: true,
+      currency: true,
+      billingInterval: true,
+      commitmentMonths: true,
+      validityDays: true,
+      unlimitedClasses: true,
+      classesPerPeriod: true,
+      classesPerWeek: true,
+      privateLessonMinutesPerPeriod: true,
+      studioMinutesPerWeek: true,
+      maxMembers: true,
+      benefits: true,
+      autoRenewAvailable: true,
+      isActive: true,
+      isPublic: true,
+    },
+  });
+
+  if (!plan || !plan.isActive || !plan.isPublic) {
+    throw new CheckoutError(
+      "This membership is not available.",
+      404,
+      "MEMBERSHIP_NOT_AVAILABLE",
+    );
+  }
+
+  if (plan.currency !== CURRENCY) {
+    throw new CheckoutError(
+      "Unsupported membership currency.",
+      409,
+      "UNSUPPORTED_CURRENCY",
+    );
+  }
+
+  return buildPricedItem({
+    type: "MEMBERSHIP",
+    productId: plan.id,
+    title: plan.name,
+    description: plan.description,
+    quantity: 1,
+    unitPriceCents: plan.priceCents,
+
+    metadata: {
+      membershipType: plan.type,
+      billingInterval: plan.billingInterval,
+      commitmentMonths: plan.commitmentMonths,
+      validityDays: plan.validityDays,
+      unlimitedClasses: plan.unlimitedClasses,
+      classesPerPeriod: plan.classesPerPeriod,
+      classesPerWeek: plan.classesPerWeek,
+
+      privateLessonMinutesPerPeriod: plan.privateLessonMinutesPerPeriod,
+
+      studioMinutesPerWeek: plan.studioMinutesPerWeek,
+
+      maxMembers: plan.maxMembers,
+      benefits: plan.benefits,
+      autoRenewAvailable: plan.autoRenewAvailable,
+    },
+  });
+};
+
+// ==========================================
+// VALIDATE CART
+// ==========================================
+
+const validateCart = (items) => {
+  if (
+    !Array.isArray(items) ||
+    items.length === 0 ||
+    items.length > MAX_CART_ITEMS
+  ) {
+    throw new CheckoutError(
+      `Select between 1 and ${MAX_CART_ITEMS} items.`,
+      400,
+      "INVALID_CART",
+    );
+  }
+
+  const uniqueItems = new Set();
+
+  let membershipCount = 0;
+
+  for (const item of items) {
+    if (!item || typeof item !== "object" || Array.isArray(item)) {
+      throw new CheckoutError(
+        "Invalid checkout item.",
+        400,
+        "INVALID_CART_ITEM",
+      );
+    }
+
+    if (!SUPPORTED_ITEM_TYPES.includes(item.type)) {
+      throw new CheckoutError(
+        "This product type is not supported yet.",
+        400,
+        "UNSUPPORTED_ITEM_TYPE",
+      );
+    }
+
+    const productId = validateProductId(item.productId);
+
+    const quantity = item.quantity ?? 1;
+
+    if (quantity !== 1) {
+      throw new CheckoutError(
+        "Only one reservation per selected item is supported.",
+        400,
+        "INVALID_QUANTITY",
+      );
+    }
+
+    if (item.type === "MEMBERSHIP") {
+      membershipCount++;
+
+      if (membershipCount > 1) {
+        throw new CheckoutError(
+          "Only one membership can be purchased per checkout.",
+          400,
+          "MULTIPLE_MEMBERSHIPS",
+        );
+      }
+    }
+
+    const date =
+      item.type === "WEEKLY_CLASS"
+        ? parseServiceDate(item.serviceDate).toISOString().slice(0, 10)
+        : "";
+
+    const key = [item.type, productId, date].join(":");
+
+    if (uniqueItems.has(key)) {
+      throw new CheckoutError(
+        "Your cart contains duplicate items.",
+        409,
+        "DUPLICATE_CART_ITEM",
+      );
+    }
+
+    uniqueItems.add(key);
+  }
+};
+
+// ==========================================
+// CALCULATE CHECKOUT QUOTE
+// ==========================================
+
+export const calculateCheckoutQuote = async (items, db = prisma) => {
+  validateCart(items);
+
+  const pricedItems = [];
+
+  for (const item of items) {
+    switch (item.type) {
+      case "WEEKLY_CLASS":
+        pricedItems.push(await priceWeeklyClass(db, item));
+        break;
+
+      case "MEMBERSHIP":
+        pricedItems.push(await priceMembership(db, item));
+        break;
+
+      default:
+        throw new CheckoutError(
+          "Unsupported checkout item.",
+          400,
+          "UNSUPPORTED_ITEM_TYPE",
+        );
+    }
+  }
+
+  const subtotalCents = validateMoney(
+    pricedItems.reduce((total, item) => total + item.subtotalCents, 0),
+  );
+
+  const discountCents = 0;
+  const taxCents = 0;
+
+  const totalCents = validateMoney(subtotalCents - discountCents + taxCents);
+
+  return {
+    currency: CURRENCY,
+    itemCount: pricedItems.length,
+    subtotalCents,
+    discountCents,
+    taxCents,
+    totalCents,
+    items: pricedItems,
+
+    quotedAt: new Date().toISOString(),
+
+    // A quote does not reserve inventory.
+    isReservation: false,
+  };
+};
+
+========================================
+src/services/orderFulfillmentService.js
+========================================
+import { CheckoutError } from "./checkoutPricingService.js";
+import { ensureSessionAvailable } from "./weeklyBookingService.js";
+import { createBookingNotifications } from "./notificationService.js";
+
+export const validateOrderFulfillment = async (tx, order) => {
+  if (!order.items?.length) {
+    throw new CheckoutError(
+      "The order has no items.",
+      409,
+      "EMPTY_ORDER"
+    );
+  }
+
+  for (const item of order.items) {
+    if (item.type !== "WEEKLY_CLASS") {
+      throw new CheckoutError(
+        "Unsupported fulfillment type.",
+        409,
+        "UNSUPPORTED_FULFILLMENT"
+      );
+    }
+
+    if (item.status !== "RESERVED") {
+      throw new CheckoutError(
+        "An order item is no longer reserved.",
+        409,
+        "ITEM_NOT_RESERVED"
+      );
+    }
+
+    const booking = item.weeklyClassBooking;
+
+    if (!booking || booking.status !== "PENDING" || booking.paidAt) {
+      throw new CheckoutError(
+        "The linked reservation cannot be fulfilled.",
+        409,
+        "INVALID_RESERVATION"
+      );
+    }
+
+    await ensureSessionAvailable(
+      tx,
+      booking.weeklyClassId,
+      booking.classDate
+    ).catch((error) => {
+      if (error.code) throw error;
+
+      throw new CheckoutError(
+        "A reserved class is no longer available.",
+        409,
+        "RESERVATION_UNAVAILABLE"
+      );
+    });
+  }
+};
+
+export const fulfillPaidOrder = async (tx, order, paidAt) => {
+  for (const item of order.items) {
+    const booking = item.weeklyClassBooking;
+
+    await tx.weeklyClassBooking.update({
+      where: { id: booking.id },
+      data: {
+        status: "CONFIRMED",
+        paidAt,
+      },
+    });
+
+    await tx.orderItem.update({
+      where: { id: item.id },
+      data: {
+        status: "FULFILLED",
+        fulfilledAt: paidAt,
+      },
+    });
+
+    await createBookingNotifications(tx, booking.id);
+  }
+
+  return tx.order.update({
+    where: { id: order.id },
+
+    data: {
+      status: "COMPLETED",
+      paymentStatus: "PAID",
+      paidCents: order.totalCents,
+      paidAt,
+      completedAt: paidAt,
+      lastActivityAt: paidAt,
+    },
+
+    include: {
+      items: {
+        include: {
+          weeklyClassBooking: true,
+        },
+      },
+      payments: true,
+    },
+  });
+};
+
+========================================
+src/services/orderService.js
+========================================
+import prisma from "../lib/prisma.js";
+
+import { CheckoutError } from "./checkoutPricingService.js";
+import { cancelBookingReminders } from "./notificationService.js";
+
+const orderInclude = {
+  items: {
+    include: {
+      weeklyClassBooking: true,
+    },
+  },
+  payments: true,
+};
+
+export const cancelOrder = async (orderId, staffId) => {
+  try {
+    return await prisma.$transaction(
+      async (tx) => {
+        const staff = staffId
+          ? await tx.user.findUnique({
+              where: { id: staffId },
+
+              select: {
+                id: true,
+                role: true,
+                isActive: true,
+              },
+            })
+          : null;
+
+        if (
+          !staff?.isActive ||
+          !["ADMIN", "MANAGER"].includes(staff.role)
+        ) {
+          throw new CheckoutError(
+            "Order cancellation is not permitted.",
+            403,
+            "FORBIDDEN"
+          );
+        }
+
+        const order = await tx.order.findUnique({
+          where: { id: orderId },
+          include: orderInclude,
+        });
+
+        if (!order) {
+          throw new CheckoutError(
+            "Order not found.",
+            404,
+            "ORDER_NOT_FOUND"
+          );
+        }
+
+        if (order.status === "CANCELLED") {
+          return {
+            order,
+            reused: true,
+          };
+        }
+
+        if (
+          order.status !== "PENDING" ||
+          order.paymentStatus !== "UNPAID" ||
+          order.paidCents !== 0 ||
+          order.payments.length !== 0
+        ) {
+          throw new CheckoutError(
+            "This order requires a payment or refund review.",
+            409,
+            "ORDER_NOT_CANCELLABLE"
+          );
+        }
+
+        if (!order.items.length) {
+          throw new CheckoutError(
+            "The order has no items.",
+            409,
+            "EMPTY_ORDER"
+          );
+        }
+
+        const cancelledAt = new Date();
+
+        for (const item of order.items) {
+          const booking = item.weeklyClassBooking;
+
+          if (
+            item.type !== "WEEKLY_CLASS" ||
+            item.status !== "RESERVED" ||
+            !booking ||
+            booking.paidAt ||
+            !["PENDING", "CANCELLED"].includes(booking.status)
+          ) {
+            throw new CheckoutError(
+              "This order requires manual review.",
+              409,
+              "ORDER_REQUIRES_REVIEW"
+            );
+          }
+
+          await tx.weeklyClassBooking.update({
+            where: { id: booking.id },
+            data: { status: "CANCELLED" },
+          });
+
+          await tx.orderItem.update({
+            where: { id: item.id },
+
+            data: {
+              status: "CANCELLED",
+              cancelledAt,
+            },
+          });
+
+          await cancelBookingReminders(tx, booking.id);
+
+          await tx.notificationDelivery.updateMany({
+            where: {
+              weeklyBookingId: booking.id,
+
+              status: {
+                in: ["PENDING", "FAILED"],
+              },
+            },
+
+            data: {
+              status: "CANCELLED",
+            },
+          });
+        }
+
+        const cancelled = await tx.order.update({
+          where: { id: order.id },
+
+          data: {
+            status: "CANCELLED",
+            cancelledAt,
+            lastActivityAt: cancelledAt,
+          },
+
+          include: orderInclude,
+        });
+
+        return {
+          order: cancelled,
+          reused: false,
+        };
+      },
+
+      {
+        isolationLevel: "Serializable",
+        maxWait: 10000,
+        timeout: 60000,
+      }
+    );
+  } catch (error) {
+    if (error.code === "P2034") {
+      throw new CheckoutError(
+        "Order changed during cancellation. Try again.",
+        409,
+        "ORDER_CONFLICT"
+      );
+    }
+
+    throw error;
+  }
+};
+
+========================================
+src/services/paymentService.js
+========================================
+import { createHash } from "node:crypto";
+
+import environment from "../config/env.js";
+import prisma from "../lib/prisma.js";
+
+import { CheckoutError } from "./checkoutPricingService.js";
+import { manualPaymentSchema } from "../validators/paymentValidator.js";
+
+import {
+  validateOrderFulfillment,
+  fulfillPaidOrder,
+} from "./orderFulfillmentService.js";
+
+const orderInclude = {
+  items: {
+    include: {
+      weeklyClassBooking: true,
+    },
+  },
+  payments: true,
+};
+
+const verifyStaff = async (tx, staffId) => {
+  if (!staffId) {
+    throw new CheckoutError(
+      "Authentication required.",
+      401,
+      "AUTH_REQUIRED"
+    );
+  }
+
+  const staff = await tx.user.findUnique({
+    where: { id: staffId },
+
+    select: {
+      id: true,
+      role: true,
+      isActive: true,
+    },
+  });
+
+  if (!staff?.isActive || !["ADMIN", "MANAGER"].includes(staff.role)) {
+    throw new CheckoutError(
+      "Payment recording is not permitted.",
+      403,
+      "FORBIDDEN"
+    );
+  }
+
+  return staff;
+};
+
+export const recordManualPayment = async (input, staffId) => {
+  const parsed = manualPaymentSchema.safeParse(input);
+
+  if (!parsed.success) {
+    throw new CheckoutError(
+      "Invalid payment information.",
+      400,
+      "INVALID_PAYMENT"
+    );
+  }
+
+  const data = parsed.data;
+
+  if (!environment.isTest && !environment.paymentsEnabled) {
+    throw new CheckoutError(
+      "Payment recording is disabled.",
+      503,
+      "PAYMENTS_DISABLED"
+    );
+  }
+
+  const requestHash = createHash("sha256")
+    .update(JSON.stringify({
+      orderId: data.orderId,
+      method: data.method,
+      amountCents: data.amountCents,
+      externalReference: data.externalReference ?? null,
+      notes: data.notes ?? null,
+    }))
+    .digest("hex");
+
+  try {
+    return await prisma.$transaction(
+      async (tx) => {
+        const staff = await verifyStaff(tx, staffId);
+
+        const existing = await tx.payment.findUnique({
+          where: {
+            idempotencyKey: data.idempotencyKey,
+          },
+        });
+
+        if (existing) {
+          if (
+            existing.provider !== "MANUAL" ||
+            existing.metadata?.requestHash !== requestHash
+          ) {
+            throw new CheckoutError(
+              "This payment request ID has already been used.",
+              409,
+              "IDEMPOTENCY_CONFLICT"
+            );
+          }
+
+          const order = await tx.order.findUniqueOrThrow({
+            where: { id: existing.orderId },
+            include: orderInclude,
+          });
+
+          return {
+            payment: existing,
+            order,
+            reused: true,
+          };
+        }
+
+        const order = await tx.order.findUnique({
+          where: { id: data.orderId },
+          include: orderInclude,
+        });
+
+        if (!order) {
+          throw new CheckoutError(
+            "Order not found.",
+            404,
+            "ORDER_NOT_FOUND"
+          );
+        }
+
+        if (
+          order.status !== "PENDING" ||
+          order.paymentStatus !== "UNPAID" ||
+          order.paymentMethod !== "PAY_AT_STUDIO" ||
+          order.paidCents !== 0 ||
+          order.refundedCents !== 0 ||
+          order.payments.length !== 0
+        ) {
+          throw new CheckoutError(
+            "This order cannot accept a manual payment.",
+            409,
+            "ORDER_NOT_PAYABLE"
+          );
+        }
+
+        if (
+          order.currency !== "USD" ||
+          data.amountCents !== order.totalCents
+        ) {
+          throw new CheckoutError(
+            "The payment must match the full order balance.",
+            409,
+            "INVALID_PAYMENT_AMOUNT"
+          );
+        }
+
+        if (data.externalReference) {
+          const duplicate = await tx.payment.findFirst({
+            where: {
+              provider: "MANUAL",
+              method: data.method,
+              externalReference: data.externalReference,
+              status: "SUCCEEDED",
+            },
+          });
+
+          if (duplicate) {
+            throw new CheckoutError(
+              "This payment reference has already been recorded.",
+              409,
+              "DUPLICATE_PAYMENT_REFERENCE"
+            );
+          }
+        }
+
+        await validateOrderFulfillment(tx, order);
+
+        const paidAt = new Date();
+
+        const payment = await tx.payment.create({
+          data: {
+            orderId: order.id,
+            provider: "MANUAL",
+            method: data.method,
+            status: "SUCCEEDED",
+            currency: order.currency,
+            amountCents: data.amountCents,
+            refundedCents: 0,
+            idempotencyKey: data.idempotencyKey,
+            externalReference: data.externalReference ?? null,
+            recordedById: staff.id,
+            isLiveMode: !environment.isTest,
+            paidAt,
+
+            metadata: {
+              requestHash,
+              isTest: environment.isTest,
+              notes: data.notes ?? null,
+            },
+          },
+        });
+
+        const completedOrder = await fulfillPaidOrder(
+          tx,
+          order,
+          paidAt
+        );
+
+        return {
+          payment,
+          order: completedOrder,
+          reused: false,
+        };
+      },
+
+      {
+        isolationLevel: "Serializable",
+        maxWait: 10000,
+        timeout: 60000,
+      }
+    );
+  } catch (error) {
+    if (["P2034", "P2002"].includes(error.code)) {
+      throw new CheckoutError(
+        "Payment processing conflict. Retry with the same request ID.",
+        409,
+        "PAYMENT_CONFLICT"
+      );
+    }
+
+    throw error;
+  }
+};
+
+========================================
+src/controllers/checkoutController.js
+========================================
+import {
+  calculateCheckoutQuote,
+  CheckoutError,
+} from "../services/checkoutPricingService.js";
+
+import { createCheckoutOrder } from "../services/checkoutService.js";
+
+import {
+  checkoutQuoteSchema,
+  createCheckoutSchema,
+  formatCheckoutValidationErrors,
+} from "../validators/checkoutValidator.js";
+
+// ==========================================
+// ERROR HANDLING
+// ==========================================
+
+const handleCheckoutError = (res, error) => {
+  if (error instanceof CheckoutError) {
+    return res.status(error.statusCode).json({
+      success: false,
+      code: error.code,
+      message: error.message,
+    });
+  }
+
+  console.error("Checkout error:", error.code || error.name);
+
+  return res.status(500).json({
+    success: false,
+    message: "Unable to complete checkout.",
+  });
+};
+
+// ==========================================
+// PUBLIC ORDER RESPONSE
+// ==========================================
+
+const serializeOrder = (order) => ({
+  id: order.id,
+  reference: order.reference,
+  status: order.status,
+  paymentStatus: order.paymentStatus,
+  paymentMethod: order.paymentMethod,
+  currency: order.currency,
+  subtotalCents: order.subtotalCents,
+  discountCents: order.discountCents,
+  taxCents: order.taxCents,
+  totalCents: order.totalCents,
+  paidCents: order.paidCents,
+  refundedCents: order.refundedCents,
+  createdAt: order.createdAt,
+
+  items: order.items.map((item) => ({
+    id: item.id,
+    type: item.type,
+    productId: item.productId,
+    title: item.title,
+    quantity: item.quantity,
+    unitPriceCents: item.unitPriceCents,
+    totalCents: item.totalCents,
+    serviceDate: item.serviceDate,
+    startsAt: item.startsAt,
+    endsAt: item.endsAt,
+    status: item.status,
+
+    booking: item.weeklyClassBooking
+      ? {
+          id: item.weeklyClassBooking.id,
+          reference: item.weeklyClassBooking.bookingReference,
+          status: item.weeklyClassBooking.status,
+        }
+      : null,
+  })),
+});
+
+// ==========================================
+// POST /api/checkout/quote
+// ==========================================
+
+export const getCheckoutQuote = async (req, res) => {
+  try {
+    const parsed = checkoutQuoteSchema.safeParse(req.body);
+
+    if (!parsed.success) {
+      return res.status(400).json({
+        success: false,
+        message: "Invalid checkout cart.",
+        errors: formatCheckoutValidationErrors(parsed.error),
+      });
+    }
+
+    const quote = await calculateCheckoutQuote(parsed.data.items);
+
+    return res.status(200).json({
+      success: true,
+      quote,
+    });
+  } catch (error) {
+    return handleCheckoutError(res, error);
+  }
+};
+
+// ==========================================
+// POST /api/checkout
+// ==========================================
+
+export const createCheckout = async (req, res) => {
+  try {
+    const parsed = createCheckoutSchema.safeParse(req.body);
+
+    if (!parsed.success) {
+      return res.status(400).json({
+        success: false,
+        message: "Invalid checkout request.",
+        errors: formatCheckoutValidationErrors(parsed.error),
+      });
+    }
+
+    const result = await createCheckoutOrder(parsed.data);
+
+    return res.status(result.reused ? 200 : 201).json({
+      success: true,
+      reused: result.reused,
+
+      message: result.reused
+        ? "Your existing order was retrieved."
+        : "Your order has been created successfully.",
+
+      order: serializeOrder(result.order),
+    });
+  } catch (error) {
+    return handleCheckoutError(res, error);
+  }
+};
+
