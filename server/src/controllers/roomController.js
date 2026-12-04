@@ -1,6 +1,23 @@
 import prisma from "../lib/prisma.js";
 
 // ==========================================
+// CONFIGURATION
+// ==========================================
+
+const BLOCKING_RENTAL_STATUSES = ["PENDING", "APPROVED", "CONFIRMED"];
+
+const BLOCKING_EVENT_STATUSES = ["DRAFT", "PUBLISHED"];
+
+const BLOCKING_PRIVATE_LESSON_STATUSES = [
+  "APPROVED",
+  "CONFIRMED",
+  "IN_PROGRESS",
+  "REQUIRES_REVIEW",
+];
+
+const PENDING_PRIVATE_LESSON_STATUSES = ["PENDING", "PENDING_APPROVAL"];
+
+// ==========================================
 // HELPERS
 // ==========================================
 
@@ -8,7 +25,14 @@ const roomCounts = {
   weeklyClasses: true,
   danceClasses: true,
   rentals: true,
+  eventSessions: true,
+  privateLessonReservations: true,
+  blocks: true,
 };
+
+// ==========================================
+// ROOM VALIDATION
+// ==========================================
 
 const validateRoom = (data) => {
   const errors = [];
@@ -33,6 +57,7 @@ const validateRoom = (data) => {
       number > 2147483647
     ) {
       errors.push(`${label} must be a positive integer.`);
+
       return null;
     }
 
@@ -44,13 +69,16 @@ const validateRoom = (data) => {
   const areaSquareFeet = parsePositiveInteger(data.areaSquareFeet, "Room size");
 
   const parseStringArray = (value, label) => {
-    if (value === undefined || value === null) return [];
+    if (value === undefined || value === null) {
+      return [];
+    }
 
     if (
       !Array.isArray(value) ||
       value.some((item) => typeof item !== "string")
     ) {
       errors.push(`${label} must be an array of strings.`);
+
       return [];
     }
 
@@ -79,17 +107,200 @@ const validateRoom = (data) => {
 
   return {
     errors,
+
     data: {
       name,
+
       description:
         typeof data.description === "string"
           ? data.description.trim() || null
           : null,
+
       capacity,
+
       areaSquareFeet,
+
       amenities,
+
       photoUrls,
     },
+  };
+};
+
+// ==========================================
+// ROOM DEACTIVATION CONFLICTS
+// ==========================================
+
+const getRoomDeactivationConflicts = async (db, roomId, now = new Date()) => {
+  const [
+    weeklyClasses,
+    upcomingClasses,
+    upcomingRentals,
+    upcomingEventSessions,
+    privateLessons,
+    upcomingRoomBlocks,
+  ] = await Promise.all([
+    // ======================================
+    // ACTIVE WEEKLY CLASSES
+    // ======================================
+
+    db.weeklyClass.count({
+      where: {
+        roomId,
+        isActive: true,
+      },
+    }),
+
+    // ======================================
+    // UPCOMING INDIVIDUAL DANCE CLASSES
+    // ======================================
+
+    db.danceClass.count({
+      where: {
+        roomId,
+
+        isActive: true,
+
+        endsAt: {
+          gt: now,
+        },
+      },
+    }),
+
+    // ======================================
+    // UPCOMING STUDIO RENTALS
+    // ======================================
+
+    db.rentalRoom.count({
+      where: {
+        roomId,
+
+        rental: {
+          endsAt: {
+            gt: now,
+          },
+
+          status: {
+            in: BLOCKING_RENTAL_STATUSES,
+          },
+        },
+      },
+    }),
+
+    // ======================================
+    // UPCOMING SPECIAL EVENT SESSIONS
+    // ======================================
+
+    db.eventSession.count({
+      where: {
+        roomId,
+
+        isActive: true,
+
+        endsAt: {
+          gt: now,
+        },
+
+        event: {
+          status: {
+            in: BLOCKING_EVENT_STATUSES,
+          },
+        },
+      },
+    }),
+
+    // ======================================
+    // PRIVATE LESSON RESERVATIONS
+    // ======================================
+
+    db.privateLessonReservation.findMany({
+      where: {
+        roomId,
+
+        OR: [
+          {
+            status: {
+              in: BLOCKING_PRIVATE_LESSON_STATUSES,
+            },
+          },
+
+          {
+            status: {
+              in: PENDING_PRIVATE_LESSON_STATUSES,
+            },
+
+            OR: [
+              {
+                holdExpiresAt: null,
+              },
+
+              {
+                holdExpiresAt: {
+                  gt: now,
+                },
+              },
+            ],
+          },
+        ],
+      },
+
+      select: {
+        id: true,
+        endsAt: true,
+        bufferMinutes: true,
+      },
+    }),
+
+    // ======================================
+    // ACTIVE MAINTENANCE BLOCKS
+    // ======================================
+
+    db.roomBlock.count({
+      where: {
+        roomId,
+
+        isActive: true,
+
+        endsAt: {
+          gt: now,
+        },
+      },
+    }),
+  ]);
+
+  // ========================================
+  // INCLUDE PRIVATE LESSON CLEANUP BUFFERS
+  // ========================================
+
+  const upcomingPrivateLessons = privateLessons.filter((lesson) => {
+    // Invalid buffer configuration is treated
+    // conservatively as a blocking conflict.
+
+    if (
+      !Number.isSafeInteger(lesson.bufferMinutes) ||
+      lesson.bufferMinutes < 0
+    ) {
+      return true;
+    }
+
+    const bufferedEnd =
+      lesson.endsAt.getTime() + lesson.bufferMinutes * 60 * 1000;
+
+    return bufferedEnd > now.getTime();
+  }).length;
+
+  return {
+    weeklyClasses,
+
+    upcomingClasses,
+
+    upcomingRentals,
+
+    upcomingEventSessions,
+
+    upcomingPrivateLessons,
+
+    upcomingRoomBlocks,
   };
 };
 
@@ -104,6 +315,7 @@ export const getPublicRooms = async (req, res, next) => {
       where: {
         isActive: true,
       },
+
       select: {
         id: true,
         name: true,
@@ -113,6 +325,7 @@ export const getPublicRooms = async (req, res, next) => {
         amenities: true,
         photoUrls: true,
       },
+
       orderBy: {
         name: "asc",
       },
@@ -141,6 +354,7 @@ export const getRooms = async (req, res, next) => {
           select: roomCounts,
         },
       },
+
       orderBy: {
         name: "asc",
       },
@@ -150,12 +364,15 @@ export const getRooms = async (req, res, next) => {
 
     return res.status(200).json({
       success: true,
+
       count: rooms.length,
+
       summary: {
         total: rooms.length,
         active: activeRooms,
         inactive: rooms.length - activeRooms,
       },
+
       rooms,
     });
   } catch (error) {
@@ -174,13 +391,16 @@ export const getRoom = async (req, res, next) => {
 
     const room = await prisma.studioRoom.findUnique({
       where: { id },
+
       include: {
         rates: {
           include: {
             category: true,
           },
         },
+
         operatingHours: true,
+
         _count: {
           select: roomCounts,
         },
@@ -215,7 +435,9 @@ export const createRoom = async (req, res, next) => {
     if (validation.errors.length > 0) {
       return res.status(400).json({
         success: false,
+
         message: validation.errors[0],
+
         errors: validation.errors,
       });
     }
@@ -229,13 +451,16 @@ export const createRoom = async (req, res, next) => {
 
     return res.status(201).json({
       success: true,
+
       message: "Studio room created successfully.",
+
       room,
     });
   } catch (error) {
     if (error.code === "P2002") {
       return res.status(409).json({
         success: false,
+
         message: "A room with this name already exists.",
       });
     }
@@ -260,6 +485,7 @@ export const updateRoom = async (req, res, next) => {
     if (!existingRoom) {
       return res.status(404).json({
         success: false,
+
         message: "Studio room not found.",
       });
     }
@@ -272,25 +498,31 @@ export const updateRoom = async (req, res, next) => {
     if (validation.errors.length > 0) {
       return res.status(400).json({
         success: false,
+
         message: validation.errors[0],
+
         errors: validation.errors,
       });
     }
 
     const room = await prisma.studioRoom.update({
       where: { id },
+
       data: validation.data,
     });
 
     return res.status(200).json({
       success: true,
+
       message: "Studio room updated successfully.",
+
       room,
     });
   } catch (error) {
     if (error.code === "P2002") {
       return res.status(409).json({
         success: false,
+
         message: "A room with this name already exists.",
       });
     }
@@ -307,93 +539,145 @@ export const updateRoom = async (req, res, next) => {
 export const updateRoomStatus = async (req, res, next) => {
   try {
     const { id } = req.params;
+
     const { isActive } = req.body || {};
+
+    // ======================================
+    // VALIDATE REQUEST
+    // ======================================
 
     if (typeof isActive !== "boolean") {
       return res.status(400).json({
         success: false,
+
         message: "isActive must be true or false.",
       });
     }
 
-    const existingRoom = await prisma.studioRoom.findUnique({
-      where: { id },
-    });
+    // ======================================
+    // TRANSACTIONAL ROOM STATUS UPDATE
+    // ======================================
 
-    if (!existingRoom) {
-      return res.status(404).json({
+    const result = await prisma.$transaction(
+      async (tx) => {
+        const existingRoom = await tx.studioRoom.findUnique({
+          where: { id },
+        });
+
+        if (!existingRoom) {
+          return {
+            status: 404,
+
+            body: {
+              success: false,
+
+              message: "Studio room not found.",
+            },
+          };
+        }
+
+        // ==================================
+        // PREVENT UNSAFE DEACTIVATION
+        // ==================================
+
+        if (!isActive) {
+          const conflicts = await getRoomDeactivationConflicts(
+            tx,
+            id,
+            new Date(),
+          );
+
+          const hasConflicts = Object.values(conflicts).some(
+            (count) => count > 0,
+          );
+
+          if (hasConflicts) {
+            return {
+              status: 409,
+
+              body: {
+                success: false,
+
+                message:
+                  "This room cannot be deactivated because it has active classes, upcoming rentals, event sessions, private lessons or maintenance blocks.",
+
+                conflicts,
+              },
+            };
+          }
+        }
+
+        // ==================================
+        // IDEMPOTENT STATUS UPDATE
+        // ==================================
+
+        if (existingRoom.isActive === isActive) {
+          return {
+            status: 200,
+
+            body: {
+              success: true,
+
+              message: isActive
+                ? "Studio room is already active."
+                : "Studio room is already inactive.",
+
+              room: existingRoom,
+            },
+          };
+        }
+
+        // ==================================
+        // UPDATE ROOM STATUS
+        // ==================================
+
+        const room = await tx.studioRoom.update({
+          where: { id },
+
+          data: {
+            isActive,
+          },
+        });
+
+        return {
+          status: 200,
+
+          body: {
+            success: true,
+
+            message: isActive
+              ? "Studio room activated successfully."
+              : "Studio room deactivated successfully.",
+
+            room,
+          },
+        };
+      },
+
+      {
+        isolationLevel: "Serializable",
+
+        maxWait: 5000,
+
+        timeout: 15000,
+      },
+    );
+
+    return res.status(result.status).json(result.body);
+  } catch (error) {
+    // ======================================
+    // CONCURRENT TRANSACTION CONFLICT
+    // ======================================
+
+    if (error.code === "P2034") {
+      return res.status(409).json({
         success: false,
-        message: "Studio room not found.",
+
+        message:
+          "Room availability changed during the request. Please try again.",
       });
     }
 
-    // Prevent deactivation when the room is still in use.
-    if (!isActive) {
-      const now = new Date();
-
-      const [weeklyClasses, upcomingClasses, upcomingRentals] =
-        await Promise.all([
-          prisma.weeklyClass.count({
-            where: {
-              roomId: id,
-              isActive: true,
-            },
-          }),
-
-          prisma.danceClass.count({
-            where: {
-              roomId: id,
-              isActive: true,
-              endsAt: {
-                gt: now,
-              },
-            },
-          }),
-
-          prisma.rentalRoom.count({
-            where: {
-              roomId: id,
-              rental: {
-                endsAt: {
-                  gt: now,
-                },
-                status: {
-                  in: ["PENDING", "APPROVED", "CONFIRMED"],
-                },
-              },
-            },
-          }),
-        ]);
-
-      if (weeklyClasses > 0 || upcomingClasses > 0 || upcomingRentals > 0) {
-        return res.status(409).json({
-          success: false,
-          message:
-            "This room cannot be deactivated because it has active classes or upcoming rentals.",
-          conflicts: {
-            weeklyClasses,
-            upcomingClasses,
-            upcomingRentals,
-          },
-        });
-      }
-    }
-
-    const room = await prisma.studioRoom.update({
-      where: { id },
-      data: {
-        isActive,
-      },
-    });
-
-    return res.status(200).json({
-      success: true,
-      message: isActive
-        ? "Studio room activated successfully."
-        : "Studio room deactivated successfully.",
-      room,
-    });
-  } catch (error) {
     next(error);
   }
 };

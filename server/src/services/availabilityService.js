@@ -19,6 +19,13 @@ import {
 
 const BLOCKING_RENTAL_STATUSES = ["PENDING", "APPROVED", "CONFIRMED"];
 
+const BLOCKING_PRIVATE_LESSON_STATUSES = [
+  "APPROVED",
+  "CONFIRMED",
+  "IN_PROGRESS",
+  "REQUIRES_REVIEW",
+];
+
 const BLOCKING_EVENT_STATUSES = ["DRAFT", "PUBLISHED"];
 
 // ======================================================
@@ -117,8 +124,10 @@ export const getDailyAvailability = async (date, db = prisma) => {
 
   const { startsAt, endsAt } = getDayRange(date);
 
+  const now = new Date();
+
   // IMPORTANT:
-  // The destructuring order must match the query order.
+  // Destructuring order must match query order.
 
   const [
     rooms,
@@ -127,14 +136,19 @@ export const getDailyAvailability = async (date, db = prisma) => {
     danceClasses,
     rentals,
     roomBlocks,
+    privateLessons,
     studioCancellations,
     classCancellations,
   ] = await Promise.all([
-    // Active studio rooms
+    // ==================================================
+    // ACTIVE STUDIO ROOMS
+    // ==================================================
+
     db.studioRoom.findMany({
       where: {
         isActive: true,
       },
+
       select: {
         id: true,
         name: true,
@@ -142,12 +156,16 @@ export const getDailyAvailability = async (date, db = prisma) => {
         areaSquareFeet: true,
         operatingHours: true,
       },
+
       orderBy: {
         name: "asc",
       },
     }),
 
-    // Scheduled special event sessions
+    // ==================================================
+    // SPECIAL EVENT SESSIONS
+    // ==================================================
+
     db.eventSession.findMany({
       where: {
         isActive: true,
@@ -188,7 +206,11 @@ export const getDailyAvailability = async (date, db = prisma) => {
       },
     }),
 
-    // Include previous day for overnight weekly classes
+    // ==================================================
+    // RECURRING WEEKLY CLASSES
+    // Include previous day for overnight classes.
+    // ==================================================
+
     db.weeklyClass.findMany({
       where: {
         isActive: true,
@@ -208,7 +230,10 @@ export const getDailyAvailability = async (date, db = prisma) => {
       },
     }),
 
-    // Individually scheduled dance classes
+    // ==================================================
+    // INDIVIDUALLY SCHEDULED DANCE CLASSES
+    // ==================================================
+
     db.danceClass.findMany({
       where: {
         isActive: true,
@@ -231,7 +256,10 @@ export const getDailyAvailability = async (date, db = prisma) => {
       },
     }),
 
-    // Existing studio rentals
+    // ==================================================
+    // STUDIO RENTALS
+    // ==================================================
+
     db.studioRental.findMany({
       where: {
         status: {
@@ -268,7 +296,10 @@ export const getDailyAvailability = async (date, db = prisma) => {
       },
     }),
 
-    // Maintenance and unavailable periods
+    // ==================================================
+    // MAINTENANCE AND ROOM BLOCKS
+    // ==================================================
+
     db.roomBlock.findMany({
       where: {
         isActive: true,
@@ -291,7 +322,60 @@ export const getDailyAvailability = async (date, db = prisma) => {
       },
     }),
 
-    // Studio-wide recurring class cancellations
+    // ==================================================
+    // PRIVATE LESSON RESERVATIONS
+    //
+    // Include earlier lessons whose cleanup buffer
+    // may extend into the requested day.
+    // ==================================================
+
+    db.privateLessonReservation.findMany({
+      where: {
+        startsAt: {
+          lt: endsAt,
+        },
+
+        OR: [
+          {
+            status: {
+              in: BLOCKING_PRIVATE_LESSON_STATUSES,
+            },
+          },
+
+          {
+            status: {
+              in: ["PENDING", "PENDING_APPROVAL"],
+            },
+
+            OR: [
+              {
+                holdExpiresAt: null,
+              },
+
+              {
+                holdExpiresAt: {
+                  gt: now,
+                },
+              },
+            ],
+          },
+        ],
+      },
+
+      select: {
+        id: true,
+        roomId: true,
+        startsAt: true,
+        endsAt: true,
+        bufferMinutes: true,
+        status: true,
+      },
+    }),
+
+    // ==================================================
+    // STUDIO-WIDE CLASS CANCELLATIONS
+    // ==================================================
+
     db.studioCancellation.findMany({
       where: {
         isActive: true,
@@ -306,7 +390,10 @@ export const getDailyAvailability = async (date, db = prisma) => {
       },
     }),
 
-    // Individual recurring class cancellations
+    // ==================================================
+    // INDIVIDUAL CLASS CANCELLATIONS
+    // ==================================================
+
     db.classCancellation.findMany({
       where: {
         isActive: true,
@@ -322,6 +409,10 @@ export const getDailyAvailability = async (date, db = prisma) => {
       },
     }),
   ]);
+
+  // ====================================================
+  // PREPARE ROOM IDS AND CANCELLATION LOOKUPS
+  // ====================================================
 
   const allRoomIds = rooms.map((room) => room.id);
 
@@ -348,12 +439,16 @@ export const getDailyAvailability = async (date, db = prisma) => {
     const occurrenceDate =
       weeklyClass.dayOfWeek === dayOfWeek ? date : previousDate;
 
+    // Skip cancelled class occurrences.
+
     if (
       cancelledStudioDates.has(occurrenceDate) ||
       cancelledClassDates.has(`${weeklyClass.id}:${occurrenceDate}`)
     ) {
       continue;
     }
+
+    // Validate recurring class schedule.
 
     if (
       weeklyClass.startTimeMinutes < 0 ||
@@ -379,13 +474,17 @@ export const getDailyAvailability = async (date, db = prisma) => {
     events.push(
       createEvent({
         id: `${weeklyClass.id}:${occurrenceDate}`,
+
         type: "WEEKLY_CLASS",
+
         title: weeklyClass.title,
 
         roomIds: unassigned ? allRoomIds : [weeklyClass.roomId],
 
         startsAt: classStart,
+
         endsAt: classEnd,
+
         unassigned,
       }),
     );
@@ -401,13 +500,17 @@ export const getDailyAvailability = async (date, db = prisma) => {
     events.push(
       createEvent({
         id: danceClass.id,
+
         type: "DANCE_CLASS",
+
         title: danceClass.title,
 
         roomIds: unassigned ? allRoomIds : [danceClass.roomId],
 
         startsAt: danceClass.startsAt,
+
         endsAt: danceClass.endsAt,
+
         unassigned,
       }),
     );
@@ -425,14 +528,19 @@ export const getDailyAvailability = async (date, db = prisma) => {
     events.push(
       createEvent({
         id: rental.id,
+
         type: "RENTAL",
+
         title: rental.category?.name || "Studio Rental",
 
         roomIds: unassigned ? allRoomIds : assignedRoomIds,
 
         startsAt: rental.startsAt,
+
         endsAt: rental.endsAt,
+
         status: rental.status,
+
         unassigned,
       }),
     );
@@ -446,10 +554,15 @@ export const getDailyAvailability = async (date, db = prisma) => {
     events.push(
       createEvent({
         id: block.id,
+
         type: "ROOM_BLOCK",
+
         title: block.reason || "Unavailable",
+
         roomIds: [block.roomId],
+
         startsAt: block.startsAt,
+
         endsAt: block.endsAt,
       }),
     );
@@ -475,6 +588,53 @@ export const getDailyAvailability = async (date, db = prisma) => {
         endsAt: session.endsAt,
 
         status: session.event.status,
+
+        unassigned: false,
+      }),
+    );
+  }
+
+  // ====================================================
+  // PRIVATE LESSON RESERVATIONS
+  // ====================================================
+
+  for (const lesson of privateLessons) {
+    // Validate the cleanup buffer.
+
+    if (
+      !Number.isSafeInteger(lesson.bufferMinutes) ||
+      lesson.bufferMinutes < 0
+    ) {
+      throw apiError("Invalid private lesson buffer configuration.", 422);
+    }
+
+    // Extend the occupied period by the cleanup buffer.
+
+    const bufferedEnd = new Date(
+      lesson.endsAt.getTime() + lesson.bufferMinutes * 60 * 1000,
+    );
+
+    // Skip lessons outside the requested day.
+
+    if (!overlaps(lesson.startsAt, bufferedEnd, startsAt, endsAt)) {
+      continue;
+    }
+
+    events.push(
+      createEvent({
+        id: lesson.id,
+
+        type: "PRIVATE_LESSON",
+
+        title: "Private Lesson",
+
+        roomIds: [lesson.roomId],
+
+        startsAt: lesson.startsAt,
+
+        endsAt: bufferedEnd,
+
+        status: lesson.status,
 
         unassigned: false,
       }),
@@ -511,9 +671,13 @@ export const getDailyAvailability = async (date, db = prisma) => {
 
   return {
     date,
+
     dayOfWeek,
+
     timeZone: TIME_ZONE,
+
     startsAt,
+
     endsAt,
 
     rooms: roomSchedules,
@@ -532,6 +696,9 @@ export const getDailyAvailability = async (date, db = prisma) => {
       roomBlocks: events.filter((event) => event.type === "ROOM_BLOCK").length,
 
       eventSessions: events.filter((event) => event.type === "EVENT_SESSION")
+        .length,
+
+      privateLessons: events.filter((event) => event.type === "PRIVATE_LESSON")
         .length,
 
       unassignedEvents: events.filter((event) => event.unassigned).length,
@@ -560,9 +727,12 @@ export const getPublicDailyAvailability = async (date) => {
 
       operatingHours: room.operatingHours,
 
-      // Do not expose private event information.
+      // Do not expose private event information,
+      // customer information or reservation IDs.
+
       busyPeriods: room.events.map((event) => ({
         startsAt: event.startsAt,
+
         endsAt: event.endsAt,
       })),
     })),
@@ -577,11 +747,19 @@ export const checkAvailability = async (
   { date, startTime, durationMinutes, roomIds, entireStudio = false },
   db = prisma,
 ) => {
+  // ====================================================
+  // VALIDATE DATE
+  // ====================================================
+
   parseDate(date);
 
   if (date < getTodayInVegas()) {
     throw apiError("Cannot check availability for a past date.");
   }
+
+  // ====================================================
+  // VALIDATE START TIME AND DURATION
+  // ====================================================
 
   const startMinutes = parseTime(startTime);
 
@@ -605,7 +783,15 @@ export const checkAvailability = async (
     throw apiError("Rental start time must be in the future.");
   }
 
+  // ====================================================
+  // LOAD CENTRAL AVAILABILITY CALENDAR
+  // ====================================================
+
   const calendar = await getDailyAvailability(date, db);
+
+  // ====================================================
+  // SELECT REQUESTED ROOMS
+  // ====================================================
 
   const selectedRoomIds = entireStudio
     ? calendar.rooms.map((room) => room.id)
@@ -669,6 +855,7 @@ export const checkAvailability = async (
 
       conflicts: conflicts.map((event) => ({
         startsAt: event.startsAt,
+
         endsAt: event.endsAt,
       })),
     };
