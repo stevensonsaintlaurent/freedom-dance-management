@@ -156,6 +156,8 @@ export const pageSEO = {
     index: false,
   },
 
+  "/cart": {title:"Shopping Cart | Freedom Dance Studio",index:false},
+  "/checkout/success": {title:"Order Confirmation | Freedom Dance Studio",index:false},
   "/checkout": {
     title: "Checkout | Freedom Dance Studio",
 

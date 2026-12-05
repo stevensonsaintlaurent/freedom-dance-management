@@ -1,3 +1,4 @@
+import { reconcileMemberBooking, serial } from "../services/membershipRedemptionService.js";
 import prisma from "../lib/prisma.js";
 
 const ALLOWED_ROLES = ["INSTRUCTOR", "MANAGER", "ADMIN"];
@@ -184,7 +185,11 @@ export const markAttendance = async (req, res, next) => {
 
     // updateMany ensures the ownership and cancellation
     // checks are enforced by the database update itself.
-    const result = await prisma.weeklyClassBooking.updateMany({
+    const result = await serial(async tx=>{
+    if (!await tx.weeklyClassBooking.findFirst({where,select:{id:true}})) return {count:0};
+    const usage=await tx.membershipUsage.findFirst({where:{weeklyClassBookingId:bookingId,action:"RESERVE"}});
+    if(usage && usage.serviceAt>new Date()) throw Object.assign(new Error("Class has not started"),{statusCode:409});
+    const result = await tx.weeklyClassBooking.updateMany({
       where,
       data: {
         attendanceStatus,
@@ -193,6 +198,9 @@ export const markAttendance = async (req, res, next) => {
       },
     });
 
+    if(result.count && usage) await reconcileMemberBooking(tx,bookingId,attendanceStatus===null?"reserved":attendanceStatus==="PRESENT"?"consumed":"released",user.id);
+    return result;
+    });
     if (result.count === 0) {
       return res.status(404).json({
         success: false,

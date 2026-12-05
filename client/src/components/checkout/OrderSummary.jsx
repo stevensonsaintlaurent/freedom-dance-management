@@ -1,0 +1,2 @@
+import {money} from './ui';
+export default function OrderSummary({quote}){if(!quote)return null;return <section className="space-y-3 rounded-xl border border-zinc-700 p-5"><h2 className="text-xl font-bold">Order summary</h2>{quote.items.map((i,n)=><div key={n} className="flex justify-between gap-3"><span>{i.title}</span><span>{money(i.totalCents)}</span></div>)}<div className="flex justify-between border-t border-zinc-700 pt-3 font-bold"><span>Total</span><span>{money(quote.totalCents)}</span></div></section>}

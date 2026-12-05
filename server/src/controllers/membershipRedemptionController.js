@@ -1,0 +1,6 @@
+import { z } from "zod";
+import { reserveMemberClass,cancelMemberClass } from "../services/membershipRedemptionService.js";
+const schema=z.object({subscriptionId:z.string().uuid(),weeklyClassId:z.string().uuid(),idempotencyKey:z.string().uuid(),classDate:z.string().regex(/^\d{4}-\d{2}-\d{2}$/).refine(s=>{const d=new Date(s+"T00:00:00Z");return !isNaN(d)&&d.toISOString().slice(0,10)===s;})}).strict();
+const errorResponse=(e,res,next)=>e.statusCode?res.status(e.statusCode).json({success:false,code:e.code,message:e.message}):["P2034","P2002"].includes(e.code)?res.status(409).json({success:false,message:"Concurrent change; retry same request"}):next(e);
+export async function reserve(req,res,next){try{const p=schema.safeParse(req.body);if(!p.success)return res.status(400).json({success:false,message:"Invalid reservation"});const result=await reserveMemberClass(req.user.id,p.data);return res.status(result.reused?200:201).json({success:true,...result});}catch(e){return errorResponse(e,res,next);}}
+export async function cancel(req,res,next){try{if(!z.string().uuid().safeParse(req.params.id).success)return res.status(400).json({success:false});return res.json({success:true,booking:await cancelMemberClass(req.user.id,req.params.id)});}catch(e){return errorResponse(e,res,next);}}

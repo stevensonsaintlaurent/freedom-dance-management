@@ -1,0 +1,13 @@
+import {createContext,useContext,useState,useEffect} from 'react';
+const Context=createContext(null);
+export const itemKey=i=>[i.type,i.productId,i.serviceDate||''].join(':');
+export function CartProvider({children}){
+ const [items,setItems]=useState(()=>{try{const v=JSON.parse(sessionStorage.getItem('fds-cart-v1')||'[]');return Array.isArray(v)&&v.length<=10?v:[]}catch{return []}});
+ useEffect(()=>{try{sessionStorage.setItem('fds-cart-v1',JSON.stringify(items))}catch{}},[items]);
+ const [attempt,setAttempt]=useState(null);
+ const add=next=>{if(attempt) throw Error('Resolve the pending checkout before changing your cart.'); const merged=[...new Map([...items,...next].map(i=>[itemKey(i),i])).values()]; if(merged.length>10 || (merged.some(i=>i.type==='MEMBERSHIP')&&merged.length!==1)) throw Error('Memberships must be purchased separately; maximum 10 classes.');setItems(merged);};
+ const remove=key=>{if(!attempt)setItems(old=>old.filter(i=>itemKey(i)!==key));};
+ const complete=()=>{setItems([]);setAttempt(null);};
+ return <Context.Provider value={{items,add,remove,complete,attempt,setAttempt}}>{children}</Context.Provider>;
+}
+export const useCart=()=>useContext(Context);

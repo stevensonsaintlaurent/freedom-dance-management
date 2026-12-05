@@ -1,3 +1,10 @@
+import {DancerWorkspace,InstructorWorkspace,StaffWorkspace} from "./pages/dashboard/Workspace";
+import OrderManagement from "./pages/manager/OrderManagement";
+import MembershipManagement from "./pages/manager/MembershipManagement";
+import {CartProvider} from "./context/CartContext";
+import Cart from "./pages/public/Cart";
+import Checkout from "./pages/public/Checkout";
+import CheckoutSuccess from "./pages/public/CheckoutSuccess";
 import { useEffect } from "react";
 import { Routes, Route, useLocation } from "react-router-dom";
 
@@ -256,7 +263,7 @@ function RoleDashboard() {
   const role = String(user?.role || "").toLowerCase();
 
   if (role === "dancer" || role === "member") {
-    return <DancerDashboard />;
+    return <DancerWorkspace />;
   }
 
   const dashboardByRole = {
@@ -267,7 +274,7 @@ function RoleDashboard() {
 
   const pageName = dashboardByRole[role] || "dashboard";
 
-  return <StaticPage name={pageName} />;
+  return role === "instructor" ? <InstructorWorkspace /> : ["manager","admin"].includes(role) ? <StaffWorkspace /> : <StaticPage name={pageName} />;
 }
 
 // ======================================================
@@ -331,7 +338,9 @@ function AppRoutes() {
 
           {/* CHECKOUT */}
 
-          <Route path="/checkout" element={<StaticPage name="checkout" />} />
+          <Route path="/cart" element={<Cart />} />
+          <Route path="/checkout" element={<Checkout />} />
+          <Route path="/checkout/success" element={<CheckoutSuccess />} />
 
           {/* AUTHENTICATION */}
 
@@ -394,12 +403,12 @@ function AppRoutes() {
             <Route element={<ProtectedRoute roles={["dancer", "member"]} />}>
               <Route
                 path="/dancer/bookings"
-                element={<StaticPage name="bookings" />}
+                element={<DancerWorkspace mode="bookings" />}
               />
 
               <Route
                 path="/dancer/membership"
-                element={<StaticPage name="membership" />}
+                element={<DancerWorkspace mode="membership" />}
               />
             </Route>
 
@@ -410,7 +419,7 @@ function AppRoutes() {
             <Route element={<ProtectedRoute roles={["instructor"]} />}>
               <Route
                 path="/instructor/classes"
-                element={<StaticPage name="instructorClasses" />}
+                element={<InstructorWorkspace />}
               />
 
               <Route path="/instructor/attendance" element={<Attendance />} />
@@ -428,6 +437,10 @@ function AppRoutes() {
             <Route element={<ProtectedRoute roles={["manager", "admin"]} />}>
               {/* STAFF MANAGEMENT */}
 
+              <Route path="/manager/orders" element={<OrderManagement />} />
+              <Route path="/manager/membership-plans" element={<MembershipManagement />} />
+              <Route path="/manager/subscriptions" element={<MembershipManagement key="subscriptions" subscriptions />} />
+              <Route path="/manager/cancellations" element={<ManageCancellations />} />
               <Route path="/manager/staff" element={<StaffManagement />} />
 
               {/* MANAGE WEEKLY CLASSES */}
@@ -511,7 +524,7 @@ function AppRoutes() {
             <Route element={<ProtectedRoute roles={["admin"]} />}>
               {/* ADMIN DASHBOARD */}
 
-              <Route path="/admin" element={<StaticPage name="admin" />} />
+              <Route path="/admin" element={<StaffWorkspace />} />
 
               <Route
                 path="/admin/bookings"
@@ -522,6 +535,7 @@ function AppRoutes() {
 
               {/* ADMIN STAFF MANAGEMENT */}
 
+              <Route path="/admin/cancellations" element={<ManageCancellations />} />
               <Route path="/admin/staff" element={<StaffManagement />} />
             </Route>
           </Route>
@@ -539,7 +553,7 @@ export default function App() {
   return (
     <AuthProvider>
       <NotificationProvider>
-        <AppRoutes />
+        <CartProvider><AppRoutes /></CartProvider>
       </NotificationProvider>
     </AuthProvider>
   );

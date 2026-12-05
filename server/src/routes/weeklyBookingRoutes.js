@@ -8,7 +8,13 @@ import {
 
 import { requireAuth, requireRole } from "../middleware/authMiddleware.js";
 
+import {
+  reserve,
+  cancel,
+} from "../controllers/membershipRedemptionController.js";
 const router = Router();
+router.post("/membership", requireAuth, reserve);
+router.patch("/membership/:id/cancel", requireAuth, cancel);
 
 // Anyone can submit a class reservation.
 router.post("/", createWeeklyBooking);

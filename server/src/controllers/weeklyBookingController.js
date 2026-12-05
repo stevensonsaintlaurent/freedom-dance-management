@@ -1,3 +1,4 @@
+import { reconcileMemberBooking } from "../services/membershipRedemptionService.js";
 import { randomBytes } from "node:crypto";
 
 import prisma from "../lib/prisma.js";
@@ -704,6 +705,7 @@ export const updateWeeklyBookingStatus = async (req, res) => {
           // Cancel scheduled reminders
           // --------------------------------------------
 
+          await reconcileMemberBooking(tx,updated.id,"released",req.user.id);
           await cancelBookingReminders(tx, updated.id);
 
           // --------------------------------------------
@@ -829,5 +831,3 @@ if (error.message === "BOOKING_NOT_FOUND") {
     });
   }
 };
-
-

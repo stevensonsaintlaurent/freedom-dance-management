@@ -1,3 +1,4 @@
+import { localToUtc, addDays } from "../utils/rentalDateTime.js";
 export const summarizeEntitlement = (
   entitlement,
   now = new Date()
@@ -45,7 +46,10 @@ export async function allocateMembershipBenefits(tx,sub,participant,m,start,end)
  if(m.unlimitedClasses || m.classesPerPeriod) await add("GROUP_CLASS","CLASS","Group classes",m.classesPerPeriod,start,end,"group",m.unlimitedClasses);
  if(m.privateLessonMinutesPerPeriod) await add("PRIVATE_LESSON","MINUTE","Private lessons",m.privateLessonMinutesPerPeriod,start,end,"private");
  for(let from=new Date(start),i=0;from<end;i++) {
-  const to=new Date(Math.min(end.getTime(),from.getTime()+7*86400000));
+  const date = new Intl.DateTimeFormat("en-CA", {timeZone:"America/Los_Angeles",year:"numeric",month:"2-digit",day:"2-digit"}).format(from);
+  const weekday = new Date(date+"T00:00:00Z").getUTCDay();
+  const monday = addDays(date, (8-weekday)%7 || 7);
+  const to = new Date(Math.min(end.getTime(),localToUtc(monday,0).getTime()));
   if(m.classesPerWeek) await add("GROUP_CLASS","CLASS","Weekly group classes",m.classesPerWeek,from,to,`group-week-${i}`);
   if(m.studioMinutesPerWeek) await add("STUDIO_ACCESS","MINUTE","Weekly studio access",m.studioMinutesPerWeek,from,to,`studio-week-${i}`);
   from=to;

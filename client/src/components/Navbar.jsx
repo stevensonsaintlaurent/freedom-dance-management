@@ -1,3 +1,4 @@
+import CartButton from "./checkout/CartButton";
 import { useEffect, useId, useRef, useState } from "react";
 import { Link, useLocation, useNavigate } from "react-router-dom";
 
@@ -432,6 +433,7 @@ export default function Navbar() {
         <div className="hidden shrink-0 items-center gap-2 xl:flex">
           <BookingButton onNavigate={closeMenus} />
 
+          <CartButton />
           {user && <NotificationBell />}
 
           {user ? (
@@ -480,6 +482,7 @@ export default function Navbar() {
             className="hidden sm:inline-flex"
           />
 
+          <CartButton />
           {user && <NotificationBell />}
 
           <button

@@ -3,8 +3,10 @@
 > **Project status:** In development  
 > **Started:** November 16, 2026  
 > **Developer:** Stevenson  
-> **Current phase:** Phase 3 — Authentication and permissions  
-> **Next task:** Verify registration creates a new `MEMBER` in PostgreSQL.
+> **Current phase:** Phase 7 — Payments and memberships (Batch B integration testing)  
+> **Next task:** Step 10.9.10: restore backend connectivity on port 5001, then run the 20 HTTP integration tests.  
+> **Last updated:** December 5, 2026  
+> **Milestones:** 7 of 14 verified within current scope; milestone 8 in final testing.
 
 A full-stack studio management application for dancers, instructors, managers, and administrators. Build and test this application separately from the existing [Freedom Dance Studio website](https://vegasfreedomdancestudio.com/), then consider connecting it at `app.vegasfreedomdancestudio.com`.
 
@@ -15,6 +17,8 @@ A full-stack studio management application for dancers, instructors, managers, a
 - **Website:** https://vegasfreedomdancestudio.com/
 - **Frontend development:** http://localhost:5173
 - **Backend development:** http://localhost:5000
+- **Isolated test API:** http://127.0.0.1:5001/api
+- **Test database:** `freedom_dance_studio_test` (local PostgreSQL only)
 
 ## 1) Project Goal
 
@@ -50,13 +54,106 @@ A full-stack studio management application for dancers, instructors, managers, a
 ## 3) Daily Development Workflow
 
 1. Read **Current phase** and **Next task** at the top of this README.
-2. Work on **one small feature**.
-3. Run the frontend and backend; test the feature.
+2. Implement a coherent batch of related files (typically 5–10 or more), with backups and consolidated tests.
+3. Validate syntax and imports, verify the isolated test database, then run functional and HTTP regression tests. Stop on failure.
 4. Check errors in the browser console and server terminal.
 5. Update the checklist **only when verified**.
 6. Add a short development-log entry.
 7. Commit working changes to Git.
 8. Set the next task.
+
+---
+
+# Current Development Checkpoint — December 5, 2026
+
+## Milestone tracker
+
+| #   | Milestone                                 | Status                             |
+| --- | ----------------------------------------- | ---------------------------------- |
+| 1   | Database architecture                     | Verified within scope              |
+| 2   | Authentication and roles                  | Core verified                      |
+| 3   | Class scheduling and reservations         | Core verified                      |
+| 4   | Checkout pricing and validation           | Verified                           |
+| 5   | Order creation                            | Verified                           |
+| 6   | Manual payments and fulfillment           | Verified                           |
+| 7   | Membership catalog and management         | Core verified                      |
+| 8   | Membership purchasing and activation      | Service tests passed; HTTP pending |
+| 9   | Membership benefit redemption             | Pending                            |
+| 10  | Frontend Freedom Checkout and memberships | Pending                            |
+| 11  | Manager financial dashboard               | Pending                            |
+| 12  | Stripe integration                        | Pending                            |
+| 13  | Existing studio data integration          | Pending                            |
+| 14  | Production deployment                     | Pending                            |
+
+Seven of fourteen milestones are verified within their current scope. This is not an estimate of remaining time or production readiness.
+
+## Verified test results
+
+| Batch                                      | Result                            |
+| ------------------------------------------ | --------------------------------- |
+| Checkout creation                          | 10/10 passed                      |
+| Manual payments and cancellation           | 13/13 passed                      |
+| Membership Batch A internal checks         | 7/7 passed                        |
+| Membership Batch B syntax and installation | 10/10 files verified              |
+| Batch B runtime imports                    | 11/11 passed                      |
+| Membership purchase and activation         | 26/26 passed                      |
+| Batch B HTTP integration                   | 0/20 executed; connection refused |
+
+The 26 membership tests covered pricing, guest rejection, account ownership, duplicate protection, payment authorization and amount validation, activation, participant access, entitlement allocation, billing, customer isolation, idempotency and unpaid cancellation. Do not rerun the state-changing suite blindly.
+
+### Last verified local database state
+
+| Record                     |              Count |
+| -------------------------- | -----------------: |
+| Orders                     |                  4 |
+| Payments                   |                  2 |
+| Membership plans           |                  1 |
+| Subscriptions              |                  1 |
+| Participants               |                  1 |
+| Entitlements               |                  2 |
+| Membership billing records |                  1 |
+| Weekly class bookings      | 7 (prior baseline) |
+
+No live payments or sent/delivered notifications were found by the functional suite. The synthetic $99 plan includes eight group classes and 60 private lesson minutes; it is not an official studio offering.
+
+## Resume here — Step 10.9.10
+
+The latest HTTP attempts failed before the first test with `ECONNREFUSED 127.0.0.1:5001`. Database verification succeeded. Backend startup output has not been supplied, so the cause is not yet established.
+
+Terminal 1 (keep running):
+
+```powershell
+cd D:\Projects\freedom-dance-management\server
+$env:NODE_ENV = "test"
+npm start
+```
+
+Terminal 2:
+
+```powershell
+Test-NetConnection 127.0.0.1 -Port 5001
+Invoke-RestMethod -Uri "http://127.0.0.1:5001/api/health" -TimeoutSec 10 | ConvertTo-Json -Depth 10
+```
+
+Require `environment: test` and `databaseVerified: true` before running the previously supplied 20-test HTTP suite. If startup fails, inspect its terminal output first. Do not reset the database or reinstall Batch B. The HTTP suite is expected to add two synthetic orders and bookings, without adding payments, if it completes successfully.
+
+## Test environment and safety
+
+- Node.js v24.18.0; Prisma 7.10.1.
+- `NODE_ENV=test` selects `.env.test`; the database identity is checked before test startup.
+- Local PostgreSQL database `freedom_dance_studio_test`, user `freedom_test_user`, port 5432.
+- Email, SMS, AI, notification worker, Stripe and external payments are disabled in test mode. Synthetic manual payment records are permitted.
+- Test frontend: `http://localhost:5173`; API: `http://127.0.0.1:5001`.
+- Never use production customer data or credentials in fixtures. Do not run destructive migration/reset commands to fix connectivity.
+- Keep secrets and local test credentials out of Git. Review backups and diffs before installing batches.
+
+## Membership implementation scope and next batch
+
+Batch B supports single-participant paid plans and manual activation after full payment. Subscription, participant, billing and entitlement records are created on fulfillment. Automatic renewal, Stripe payments, paid cancellations/refunds, couples and commitment-based plans, mixed membership/class carts and simultaneous weekly/monthly limits are not supported by this batch. Current allocation uses UTC calendar periods and seven-day windows from activation; confirm studio policy before launch.
+
+Batch C will implement benefit redemption, allowance enforcement, reservation/consumption/restoration, expiration, attendance and cancellation integration. First-class-free eligibility and selected-day/social benefit restrictions still need explicit rules and tests. Do not advertise unsupported benefits as available online.
+
+Import the existing Freedom Dance Studio instructor roster, class schedule and official membership offerings after validation; do not replace them with synthetic fixtures. Deployment requires safe migrations, production security review, Stripe verification, frontend integration and real-data validation.
 
 ---
 
@@ -189,9 +286,9 @@ Expected: a successful JSON response.
 - [x] Frontend connects to backend.
 - [ ] Audit error handling, security headers, rate limits, and environment-variable setup.
 
-## 9) PostgreSQL and Prisma — Initial Models Working
+## 9) PostgreSQL and Prisma — Expanded Schema Working
 
-Current confirmed database models:
+Initial authentication models (the schema has since expanded):
 
 - `User`: first name, last name, email, phone, hashed password, role, status, timestamps.
 - `Session`: session token hash, expiration, revocation, user association.
@@ -213,8 +310,8 @@ Useful commands (from `server/`):
 
 ```sh
 npx prisma validate
-npx prisma migrate dev
-npx prisma studio
+ # Review migration strategy before applying changes; do not run against production.
+npx prisma studio # Only after verifying the intended database
 ```
 
 **Caution:** Review migration changes before applying them, especially against shared or production databases.
@@ -222,26 +319,25 @@ npx prisma studio
 - [x] PostgreSQL connection tested.
 - [x] `User` and `Session` models implemented.
 - [x] Prisma can query users and sessions.
-- [ ] Add class, booking, event, and membership models as their features are built.
+- [x] Expanded schema for scheduling, rooms, events, rentals, orders, payments, notifications and memberships.
+- [x] Local test database schema and identity verified.
+- [ ] Review production migration history and compatibility before deployment.
 
 ---
 
-# Phase 3 — Authentication and Permissions (Current)
+# Phase 3 — Authentication and Permissions
 
 ## 10) Axios — Cookies Between Frontend and Backend
 
 **File:** `client/src/api/axios.js`
 
 ```js
-import axios from "axios";
-
-const api = axios.create({
-  baseURL: "http://localhost:5000/api",
-  withCredentials: true,
-});
-
-export default api;
+// client/src/api/axios.js re-exports the shared API client.
+// Shared Axios configuration uses baseURL: "/api",
+// withCredentials: true, timeout: 15000.
 ```
+
+Vite proxies `/api` to the backend: development port 5000, test port 5001. Start both processes in the same environment.
 
 `withCredentials: true` allows the browser to send the session cookie to the API. Production origins and cookie settings must be configured separately.
 
@@ -302,7 +398,7 @@ const signOut = async () => {
 
 **Verified:** Clicking Sign Out redirects to login, removes the authenticated avatar, and blocks `/dashboard` until login.
 
-## 14) Register a New Dancer — Next Task
+## 14) Register a New Dancer — Frontend Verification Pending
 
 **Goal:** Confirm the React registration form creates a second user in PostgreSQL.
 
@@ -401,13 +497,13 @@ Planned behavior:
 - [ ] Add `Class` and `ClassSession` Prisma models.
 - [ ] Create, edit, archive classes.
 - [ ] Store weekday, start/end time, room, capacity, level, instructor, and price.
-- [ ] Use `America/Los_Angeles` for studio scheduling.
-- [ ] Generate dated sessions and handle cancellations.
+- [x] Use `America/Los_Angeles` for studio scheduling.
+- [x] Weekly class occurrence availability and cancellation checks tested.
 - [ ] Display class durations clearly in the UI.
 
 ## 22) Event Management
 
-- [ ] Add `Event` model.
+- [x] Event and event-session schema implemented; scheduling conflict checks tested.
 - [ ] Create workshops, socials, concerts, and intensives.
 - [ ] Support event images, artists, locations, capacity, and ticket tiers.
 - [ ] Support early-bird deadlines and publish/unpublish state.
@@ -430,10 +526,10 @@ Browse class or event
   -> Show booking in dashboard or guest email
 ```
 
-- [ ] Create `Booking` model and API.
-- [ ] Prevent simultaneous overbooking.
-- [ ] Support guest email bookings.
-- [ ] Generate unique booking references.
+- [x] WeeklyClassBooking model and API implemented.
+- [x] Concurrent capacity and atomic booking rollback tested.
+- [x] Guest email bookings tested.
+- [x] Booking and order references implemented.
 - [ ] Support cancellation and refund policies.
 - [ ] Add attendance check-in.
 - [ ] Add private lesson scheduling.
@@ -445,7 +541,7 @@ Browse class or event
 ## 24) Stripe Payments
 
 - [ ] Create Stripe test configuration.
-- [ ] Calculate authoritative prices on the backend.
+- [x] Calculate authoritative prices on the backend.
 - [ ] Create checkout sessions.
 - [ ] Verify webhook signatures.
 - [ ] Process webhooks idempotently.
@@ -454,9 +550,11 @@ Browse class or event
 
 ## 25) Memberships
 
-- [ ] Create `MembershipPlan` and `Subscription` models.
-- [ ] Support monthly plans and class credits.
-- [ ] Display renewal and expiration dates.
+- [x] MembershipPlan, MembershipSubscription, MembershipParticipant, MembershipEntitlement, MembershipUsage and MembershipBilling schema implemented.
+- [x] Single-participant paid membership purchase, activation and initial entitlement allocation tested.
+- [ ] Enforce class credits during booking and attendance.
+- [x] Membership access service exposes period dates and benefit balances.
+- [ ] Connect frontend membership display.
 - [ ] Apply benefits to bookings.
 - [ ] Handle cancellations and failed renewals.
 
@@ -487,7 +585,7 @@ Use persistent background jobs for scheduled messages; do not rely on browser ti
 ## 28) Studio Rentals
 
 - [ ] Public rental inquiry form.
-- [ ] Availability calendar.
+- [x] Room availability service and conflict scenarios tested; public rental UI remains to verify.
 - [ ] Manager approval workflow.
 - [ ] Deposit and balance tracking.
 - [ ] Rental confirmations and reminders.
@@ -507,8 +605,9 @@ Use persistent background jobs for scheduled messages; do not rely on browser ti
 
 ## 30) Testing
 
-- [ ] Unit tests for pricing and permissions.
-- [ ] API tests for auth, booking, and payments.
+- [x] Consolidated pricing, permissions and service-level tests executed.
+- [x] Core auth and booking API checks; manual payment service tests passed.
+- [ ] Complete Batch B HTTP integration and regression tests.
 - [ ] End-to-end tests for guest/member booking.
 - [ ] Test mobile and accessibility.
 - [ ] Test session expiry, invalid inputs, and overbooking.
@@ -544,7 +643,30 @@ GET  /api/auth/me
 POST /api/auth/logout
 ```
 
-## Planned Routes (Not Yet Implemented)
+## Additional Implemented Routes
+
+```http
+GET   /api/membership-plans
+GET   /api/membership-plans/:slug
+GET   /api/membership-plans/manage
+POST  /api/membership-plans/manage
+PUT   /api/membership-plans/manage/:id
+PATCH /api/membership-plans/manage/:id/visibility
+GET   /api/memberships/me
+GET   /api/memberships/manage
+POST  /api/checkout/quote
+POST  /api/checkout
+GET   /api/orders
+GET   /api/orders/:id
+PATCH /api/orders/:id/cancel
+POST  /api/payments/manual
+GET   /api/weekly-bookings
+POST  /api/weekly-bookings
+```
+
+Membership purchase HTTP regression is pending; service-level tests passed. Management routes require manager/admin authorization (weekly booking roster access also supports assigned instructors).
+
+## Planned or Not Yet Verified Routes
 
 ```http
 POST  /api/auth/forgot-password
@@ -558,7 +680,6 @@ GET   /api/bookings/mine
 PATCH /api/bookings/:id/cancel
 POST  /api/checkout/session
 POST  /api/webhooks/stripe
-GET   /api/memberships/mine
 GET   /api/instructor/classes
 POST  /api/instructor/attendance
 GET   /api/manager/bookings
@@ -592,7 +713,7 @@ From the project root:
 
 ```sh
 git status
-git add .
+git add README.md # Stage other reviewed files explicitly
 git commit -m "docs: update Freedom Dance Studio development guide"
 ```
 
@@ -629,6 +750,16 @@ Never commit passwords, secrets, private customer records, or database dumps.
 - **Next task:** Register a second test dancer and verify the `MEMBER` record in PostgreSQL.
 - **Git commit:** Add actual commit hash after committing.
 
+## December 2–4, 2026 — Scheduling, checkout and memberships
+
+- Expanded scheduling, availability, booking and notification infrastructure; verified local test isolation.
+- Tested room conflicts, capacity, booking authorization, checkout pricing, order creation and manual payment fulfillment.
+- Installed membership Batch A (catalog and access APIs) and Batch B (purchase and activation).
+- Batch B: 10 files installed, 11 imports passed, 26 functional tests passed.
+- Latest blocker: HTTP connection refused on port 5001; no HTTP integration tests executed.
+- Next: recover backend startup, verify health, run HTTP regression, then implement Batch C.
+- Git commit: not confirmed; record actual hash after review and commit.
+
 ## Daily Log Template
 
 ```md
@@ -656,4 +787,4 @@ A feature is complete only when:
 5. README checklist and development log are updated.
 6. Working code is committed.
 
-**Project motto:** Build one feature. Test it. Understand it. Commit it. Move to the next.
+**Project motto:** Build a coherent batch. Test it. Understand it. Commit verified changes. Move to the next.

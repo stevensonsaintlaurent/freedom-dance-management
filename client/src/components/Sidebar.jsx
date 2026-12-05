@@ -101,6 +101,9 @@ const instructor = [
 // ==========================================
 
 const manager = [
+ {label:"Orders & Payments",path:"/manager/orders",icon:DollarSign},
+ {label:"Membership Plans",path:"/manager/membership-plans",icon:CreditCard},
+ {label:"Subscriptions",path:"/manager/subscriptions",icon:UsersRound},
   {
     label: "Staff Management",
     path: "/manager/staff",

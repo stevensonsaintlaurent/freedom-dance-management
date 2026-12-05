@@ -1,3 +1,4 @@
+import MembershipCatalog from "../../components/checkout/MembershipCatalog";
 import { useMemo, useState } from "react";
 import { Link } from "react-router-dom";
 
@@ -610,6 +611,7 @@ export default function Pricing() {
   return (
     <main className="min-h-screen bg-zinc-950 text-white">
       <PricingHero />
+      <MembershipCatalog />
 
       <div className="mx-auto max-w-7xl space-y-8 px-4 py-10 sm:px-6 sm:py-14 lg:px-8">
         <FirstClassPromotion />
