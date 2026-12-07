@@ -5,9 +5,12 @@ import { retrieveStripeCheckoutSession } from "./stripeService.js";
 import { cancelBookingReminders } from "./notificationService.js";
 
 export async function reconcileExpiredSession(sessionId) {
-  // Retrieve the authoritative status directly from Stripe.
   const session = await retrieveStripeCheckoutSession(sessionId);
 
+  return applyExpiredSession(session, sessionId);
+}
+
+export async function applyExpiredSession(session, sessionId) {
   if (
     session.id !== sessionId ||
     session.livemode !== false ||

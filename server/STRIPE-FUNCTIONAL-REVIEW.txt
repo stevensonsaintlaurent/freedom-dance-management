@@ -1,0 +1,3740 @@
+========================================
+FILE: src/services/stripeFulfillmentService.js
+========================================
+import prisma from "../lib/prisma.js";
+
+import { verifyPaidSession } from "./stripeCheckoutContract.js";
+
+import {
+  validateOrderFulfillment,
+  fulfillPaidOrder,
+} from "./orderFulfillmentService.js";
+
+export const fulfillStripePayment = async (session) => {
+  if (session.livemode !== false) {
+    throw new Error("Live Stripe payments are disabled.");
+  }
+
+  return prisma.$transaction(
+    async (tx) => {
+      const payment = await tx.payment.findUnique({
+        where: {
+          stripeCheckoutSessionId: session.id,
+        },
+      });
+
+      if (!payment) {
+        throw new Error("Stripe payment record not found.");
+      }
+
+      const order = await tx.order.findUniqueOrThrow({
+        where: {
+          id: payment.orderId,
+        },
+        include: {
+          items: {
+            include: {
+              weeklyClassBooking: true,
+              membershipBilling: true,
+            },
+          },
+          payments: true,
+        },
+      });
+
+      const paymentIntentId = verifyPaidSession(session, order, payment);
+
+      // Prevent duplicate fulfillment.
+      if (payment.status === "SUCCEEDED") {
+        if (
+          payment.stripePaymentIntentId !== paymentIntentId ||
+          order.paymentStatus !== "PAID"
+        ) {
+          throw new Error("Payment requires reconciliation.");
+        }
+
+        return {
+          reused: true,
+          order,
+          payment,
+        };
+      }
+
+      if (
+        order.status !== "PENDING" ||
+        order.paymentStatus !== "UNPAID" ||
+        order.paidCents !== 0 ||
+        order.refundedCents !== 0 ||
+        payment.status !== "PENDING" ||
+        payment.isLiveMode !== false
+      ) {
+        throw new Error("Order requires payment review.");
+      }
+
+      await validateOrderFulfillment(tx, order);
+
+      const paidAt = new Date();
+
+      const updatedPayment = await tx.payment.update({
+        where: {
+          id: payment.id,
+        },
+        data: {
+          status: "SUCCEEDED",
+          stripePaymentIntentId: paymentIntentId,
+          paidAt,
+        },
+      });
+
+      const completedOrder = await fulfillPaidOrder(tx, order, paidAt);
+
+      return {
+        reused: false,
+        order: completedOrder,
+        payment: updatedPayment,
+      };
+    },
+    {
+      isolationLevel: "Serializable",
+      maxWait: 10000,
+      timeout: 60000,
+    },
+  );
+};
+
+========================================
+FILE: src/services/stripeExpirationService.js
+========================================
+import prisma from "../lib/prisma.js";
+
+import { retrieveStripeCheckoutSession } from "./stripeService.js";
+
+import { cancelBookingReminders } from "./notificationService.js";
+
+export async function reconcileExpiredSession(sessionId) {
+  // Retrieve the authoritative status directly from Stripe.
+  const session = await retrieveStripeCheckoutSession(sessionId);
+
+  if (
+    session.id !== sessionId ||
+    session.livemode !== false ||
+    session.mode !== "payment" ||
+    session.status !== "expired" ||
+    session.payment_status !== "unpaid" ||
+    session.payment_intent !== null
+  ) {
+    throw new Error("Session requires payment reconciliation.");
+  }
+
+  return prisma.$transaction(
+    async (tx) => {
+      const payment = await tx.payment.findUnique({
+        where: {
+          stripeCheckoutSessionId: sessionId,
+        },
+      });
+
+      if (!payment) {
+        throw new Error("Payment record not found.");
+      }
+
+      const order = await tx.order.findUniqueOrThrow({
+        where: { id: payment.orderId },
+        include: {
+          payments: true,
+          items: {
+            include: {
+              weeklyClassBooking: true,
+            },
+          },
+        },
+      });
+
+      if (
+        payment.provider !== "STRIPE" ||
+        payment.isLiveMode !== false ||
+        payment.currency !== "USD" ||
+        order.currency !== "USD" ||
+        order.paymentMethod !== "ONLINE" ||
+        session.metadata?.orderId !== order.id ||
+        session.client_reference_id !== order.id ||
+        session.currency !== "usd" ||
+        session.amount_total !== order.totalCents ||
+        payment.amountCents !== order.totalCents
+      ) {
+        throw new Error("Payment contract mismatch.");
+      }
+
+      if (order.status === "EXPIRED" && payment.status === "CANCELLED") {
+        return {
+          reused: true,
+          orderId: order.id,
+          status: order.status,
+        };
+      }
+
+      if (
+        order.status !== "PENDING" ||
+        order.paymentStatus !== "UNPAID" ||
+        order.paidCents !== 0 ||
+        order.refundedCents !== 0 ||
+        payment.status !== "PENDING" ||
+        payment.refundedCents !== 0 ||
+        payment.paidAt ||
+        payment.stripePaymentIntentId ||
+        order.payments.length !== 1 ||
+        !order.items.length
+      ) {
+        throw new Error("Order requires manual review.");
+      }
+
+      const now = new Date();
+
+      for (const item of order.items) {
+        if (item.status !== "RESERVED") {
+          throw new Error("Order item requires manual review.");
+        }
+
+        if (item.type === "WEEKLY_CLASS") {
+          const booking = item.weeklyClassBooking;
+
+          if (
+            !booking ||
+            booking.status !== "PENDING" ||
+            booking.paidAt ||
+            booking.attendanceStatus
+          ) {
+            throw new Error("Reservation requires manual review.");
+          }
+
+          await tx.weeklyClassBooking.update({
+            where: { id: booking.id },
+            data: { status: "CANCELLED" },
+          });
+
+          await cancelBookingReminders(tx, booking.id);
+
+          await tx.notificationDelivery.updateMany({
+            where: {
+              weeklyBookingId: booking.id,
+              status: {
+                in: ["PENDING", "FAILED"],
+              },
+            },
+            data: {
+              status: "CANCELLED",
+            },
+          });
+        } else if (item.type !== "MEMBERSHIP") {
+          throw new Error("Unsupported reservation type.");
+        }
+
+        await tx.orderItem.update({
+          where: { id: item.id },
+          data: {
+            status: "EXPIRED",
+            cancelledAt: now,
+          },
+        });
+      }
+
+      await tx.payment.update({
+        where: { id: payment.id },
+        data: {
+          status: "CANCELLED",
+          cancelledAt: now,
+          failureCode: "CHECKOUT_EXPIRED",
+          failureMessage: "Stripe checkout expired without payment.",
+        },
+      });
+
+      await tx.order.update({
+        where: { id: order.id },
+        data: {
+          status: "EXPIRED",
+          paymentStatus: "FAILED",
+          lastActivityAt: now,
+        },
+      });
+
+      return {
+        reused: false,
+        orderId: order.id,
+        status: "EXPIRED",
+      };
+    },
+    {
+      isolationLevel: "Serializable",
+      maxWait: 10000,
+      timeout: 60000,
+    },
+  );
+}
+
+========================================
+FILE: src/services/stripeCheckoutContract.js
+========================================
+// Pure contract helpers: no network or database access.
+export function checkoutParameters(order, clientUrl) {
+  if (order.paymentMethod !== 'ONLINE' || order.status !== 'PENDING' || order.paymentStatus !== 'UNPAID' || order.paidCents !== 0 || order.refundedCents !== 0 || order.currency !== 'USD' || !Number.isSafeInteger(order.totalCents) || order.totalCents <= 0) throw new Error('Order is not eligible for online payment');
+  const url = new URL(clientUrl);
+  if (url.protocol !== 'https:' && !(url.protocol === 'http:' && ['localhost','127.0.0.1'].includes(url.hostname))) throw new Error('Invalid checkout return origin');
+  return {mode:'payment', payment_method_types:['card'], client_reference_id:order.id, metadata:{orderId:order.id}, line_items:[{quantity:1,price_data:{currency:'usd',unit_amount:order.totalCents,product_data:{name:`Freedom Dance Studio order ${order.reference}`}}}], success_url:`${url.origin}/checkout/success?session_id={CHECKOUT_SESSION_ID}`,cancel_url:`${url.origin}/checkout`};
+}
+export function verifyPaidSession(session, order, payment) {
+  if (payment.provider !== 'STRIPE' || payment.orderId !== order.id || order.paymentMethod !== 'ONLINE' || session.id !== payment.stripeCheckoutSessionId || session.metadata?.orderId !== order.id || session.client_reference_id !== order.id || session.mode !== 'payment' || session.status !== 'complete' || session.payment_status !== 'paid' || session.currency !== 'usd' || order.currency !== 'USD' || payment.currency !== 'USD' || session.amount_total !== order.totalCents || payment.amountCents !== order.totalCents || session.livemode !== payment.isLiveMode || typeof session.payment_intent !== 'string' || !session.payment_intent.startsWith('pi_') || (payment.stripePaymentIntentId && payment.stripePaymentIntentId !== session.payment_intent)) throw new Error('Stripe payment does not match order');
+  return session.payment_intent;
+}
+
+========================================
+FILE: src/services/orderFulfillmentService.js
+========================================
+import { validateMembershipFulfillment, activateMembership } from "./membershipActivationService.js";
+import { CheckoutError } from "./checkoutPricingService.js";
+import { ensureSessionAvailable } from "./weeklyBookingService.js";
+import { createBookingNotifications } from "./notificationService.js";
+
+export const validateOrderFulfillment = async (tx, order) => {
+  if (!order.items?.length) {
+    throw new CheckoutError(
+      "The order has no items.",
+      409,
+      "EMPTY_ORDER"
+    );
+  }
+
+  for (const item of order.items) {
+    if(item.type === "MEMBERSHIP" && item.status === "RESERVED") {
+      await validateMembershipFulfillment(tx,order,item); continue;
+    }
+    if (item.type !== "WEEKLY_CLASS") {
+      throw new CheckoutError(
+        "Unsupported fulfillment type.",
+        409,
+        "UNSUPPORTED_FULFILLMENT"
+      );
+    }
+
+    if (item.status !== "RESERVED") {
+      throw new CheckoutError(
+        "An order item is no longer reserved.",
+        409,
+        "ITEM_NOT_RESERVED"
+      );
+    }
+
+    const booking = item.weeklyClassBooking;
+
+    if (!booking || booking.status !== "PENDING" || booking.paidAt) {
+      throw new CheckoutError(
+        "The linked reservation cannot be fulfilled.",
+        409,
+        "INVALID_RESERVATION"
+      );
+    }
+
+    await ensureSessionAvailable(
+      tx,
+      booking.weeklyClassId,
+      booking.classDate
+    ).catch((error) => {
+      if (error.code) throw error;
+
+      throw new CheckoutError(
+        "A reserved class is no longer available.",
+        409,
+        "RESERVATION_UNAVAILABLE"
+      );
+    });
+  }
+};
+
+export const fulfillPaidOrder = async (tx, order, paidAt) => {
+  for (const item of order.items) {
+    if(item.type === "MEMBERSHIP") {
+      await activateMembership(tx,order,item,paidAt);
+      await tx.orderItem.update({where:{id:item.id},data:{status:"FULFILLED",fulfilledAt:paidAt}});
+      continue;
+    }
+    const booking = item.weeklyClassBooking;
+
+    await tx.weeklyClassBooking.update({
+      where: { id: booking.id },
+      data: {
+        status: "CONFIRMED",
+        paidAt,
+      },
+    });
+
+    await tx.orderItem.update({
+      where: { id: item.id },
+      data: {
+        status: "FULFILLED",
+        fulfilledAt: paidAt,
+      },
+    });
+
+    await createBookingNotifications(tx, booking.id);
+  }
+
+  return tx.order.update({
+    where: { id: order.id },
+
+    data: {
+      status: "COMPLETED",
+      paymentStatus: "PAID",
+      paidCents: order.totalCents,
+      paidAt,
+      completedAt: paidAt,
+      lastActivityAt: paidAt,
+    },
+
+    include: {
+      items: {
+        include: {
+          weeklyClassBooking: true,
+        },
+      },
+      payments: true,
+    },
+  });
+};
+
+========================================
+FILE: src/services/checkoutService.js
+========================================
+import { createHash, randomUUID } from "node:crypto";
+
+import {
+  validateMembershipPurchase,
+  reserveMembership,
+} from "./membershipPurchaseService.js";
+import {
+  validateOrderFulfillment,
+  fulfillPaidOrder,
+} from "./orderFulfillmentService.js";
+import prisma from "../lib/prisma.js";
+
+import {
+  calculateCheckoutQuote,
+  CheckoutError,
+} from "./checkoutPricingService.js";
+
+import { ensureSessionAvailable } from "./weeklyBookingService.js";
+
+import { createBookingNotifications } from "./notificationService.js";
+
+import { createCheckoutSchema } from "../validators/checkoutValidator.js";
+
+import { localToUtc } from "../utils/rentalDateTime.js";
+import environment from "../config/env.js";
+
+// ==========================================
+// CONFIGURATION
+// ==========================================
+
+const ACTIVE_BOOKING_STATUSES = ["PENDING", "CONFIRMED"];
+
+const ORDER_INCLUDE = {
+  items: {
+    include: {
+      weeklyClassBooking: true,
+    },
+    orderBy: {
+      createdAt: "asc",
+    },
+  },
+};
+
+// ==========================================
+// REQUEST VALIDATION
+// ==========================================
+
+const validateRequest = (input) => {
+  const result = createCheckoutSchema.safeParse(input);
+
+  if (!result.success) {
+    throw new CheckoutError(
+      "Invalid checkout request.",
+      400,
+      "INVALID_CHECKOUT_REQUEST",
+    );
+  }
+
+  return result.data;
+};
+
+// ==========================================
+// REQUEST HASH
+// ==========================================
+
+const createRequestHash = (request) => {
+  const normalized = {
+    customer: {
+      firstName: request.customer.firstName,
+      lastName: request.customer.lastName,
+      email: request.customer.email,
+      phone: request.customer.phone,
+    },
+
+    items: request.items
+      .map((item) => ({
+        type: item.type,
+        productId: item.productId,
+        serviceDate: item.serviceDate ?? null,
+        quantity: item.quantity,
+      }))
+      .sort((a, b) => JSON.stringify(a).localeCompare(JSON.stringify(b))),
+
+    paymentMethod: request.paymentMethod,
+
+    marketingConsent: request.marketingConsent,
+
+    notes: request.notes ?? null,
+  };
+
+  return createHash("sha256").update(JSON.stringify(normalized)).digest("hex");
+};
+
+// ==========================================
+// ORDER REFERENCE
+// ==========================================
+
+const createOrderReference = () => {
+  const date = new Date().toISOString().slice(0, 10).replaceAll("-", "");
+
+  return `FDS-ORD-${date}-${randomUUID()}`;
+};
+
+// ==========================================
+// DUPLICATE REQUEST PROTECTION
+// ==========================================
+
+const verifyExistingOrder = (existing, requestHash) => {
+  if (existing.requestHash !== requestHash) {
+    throw new CheckoutError(
+      "This checkout request ID has already been used.",
+      409,
+      "IDEMPOTENCY_CONFLICT",
+    );
+  }
+
+  return {
+    order: existing,
+    reused: true,
+  };
+};
+
+// ==========================================
+// SHARED SCHEDULING ERROR MAPPING
+// ==========================================
+
+const mapSchedulingError = (error) => {
+  const messages = {
+    CLASS_NOT_AVAILABLE: "This class is no longer available.",
+
+    INVALID_CLASS_DAY: "The selected date does not match the class schedule.",
+
+    STUDIO_CANCELLED: "The studio is closed on the selected date.",
+
+    CLASS_CANCELLED: "The selected class has been cancelled.",
+
+    INVALID_CLASS_SCHEDULE: "The class schedule is invalid.",
+
+    ROOM_NOT_AVAILABLE: "The assigned room is unavailable.",
+
+    EVENT_CONFLICT: "The class conflicts with a special event.",
+
+    ROOM_SCHEDULE_CONFLICT: "The class conflicts with another studio activity.",
+  };
+
+  if (Object.hasOwn(messages, error.message)) {
+    return new CheckoutError(messages[error.message], 409, error.message);
+  }
+
+  return error;
+};
+
+// ==========================================
+// VERIFY CLASS RESERVATION
+// ==========================================
+
+const verifyClassReservation = async (tx, item, customer) => {
+  try {
+    await ensureSessionAvailable(tx, item.productId, item.serviceDate);
+  } catch (error) {
+    throw mapSchedulingError(error);
+  }
+
+  const date = item.serviceDate.toISOString().slice(0, 10);
+
+  const startsAt = localToUtc(date, item.metadata.startTimeMinutes);
+
+  if (startsAt.getTime() <= Date.now()) {
+    throw new CheckoutError(
+      "This class has already started.",
+      409,
+      "CLASS_ALREADY_STARTED",
+    );
+  }
+
+  const existingBooking = await tx.weeklyClassBooking.findFirst({
+    where: {
+      weeklyClassId: item.productId,
+
+      classDate: item.serviceDate,
+
+      guestEmail: customer.email,
+
+      status: {
+        in: ACTIVE_BOOKING_STATUSES,
+      },
+    },
+
+    select: {
+      id: true,
+    },
+  });
+
+  if (existingBooking) {
+    throw new CheckoutError(
+      "You already have an active reservation for this class.",
+      409,
+      "ALREADY_BOOKED",
+    );
+  }
+
+  return startsAt;
+};
+
+// ==========================================
+// CREATE WEEKLY CLASS ORDER ITEM
+// ==========================================
+
+const createWeeklyClassItem = async (tx, order, item, request, startsAt) => {
+  const endsAt = new Date(
+    startsAt.getTime() + item.metadata.durationMinutes * 60000,
+  );
+
+  const orderItem = await tx.orderItem.create({
+    data: {
+      orderId: order.id,
+
+      type: "WEEKLY_CLASS",
+
+      productId: item.productId,
+
+      title: item.title,
+      description: item.description,
+
+      quantity: 1,
+
+      unitPriceCents: item.unitPriceCents,
+      subtotalCents: item.subtotalCents,
+      discountCents: item.discountCents,
+      taxCents: item.taxCents,
+      totalCents: item.totalCents,
+
+      serviceDate: item.serviceDate,
+
+      startsAt,
+      endsAt,
+
+      status: "RESERVED",
+
+      metadata: item.metadata,
+    },
+  });
+
+  const booking = await tx.weeklyClassBooking.create({
+    data: {
+      bookingReference: order.reference,
+
+      guestFirstName: request.customer.firstName,
+
+      guestLastName: request.customer.lastName,
+
+      guestEmail: request.customer.email,
+
+      guestPhone: request.customer.phone,
+
+      weeklyClassId: item.productId,
+
+      classDate: item.serviceDate,
+
+      status: "PENDING",
+
+      priceCents: item.totalCents,
+
+      marketingConsent: request.marketingConsent,
+
+      smsConsent: false,
+
+      notes: request.notes ?? null,
+
+      orderItemId: orderItem.id,
+    },
+  });
+
+  await createBookingNotifications(tx, booking.id);
+
+  return booking;
+};
+
+// ==========================================
+// CREATE CHECKOUT ORDER
+// ==========================================
+
+export const createCheckoutOrder = async (input, userId = null) => {
+  const request = validateRequest(input);
+
+  // Online payments are not implemented yet.
+
+  if (request.paymentMethod === "ONLINE") {
+    if (!userId) {
+      throw new CheckoutError("Sign in to pay online.", 401, "AUTH_REQUIRED");
+    }
+
+    if (
+      environment.isTest ||
+      !environment.stripeEnabled ||
+      !environment.paymentsEnabled ||
+      !process.env.STRIPE_SECRET_KEY?.startsWith("sk_test_")
+    ) {
+      throw new CheckoutError(
+        "Online payments are currently unavailable.",
+        503,
+        "ONLINE_PAYMENT_DISABLED",
+      );
+    }
+  }
+
+  const hasMembership = request.items.some(
+    (item) => item.type === "MEMBERSHIP",
+  );
+  if (hasMembership && !userId)
+    throw new CheckoutError(
+      "Sign in to purchase a membership",
+      401,
+      "AUTH_REQUIRED",
+    );
+  if (hasMembership && request.items.length !== 1)
+    throw new CheckoutError(
+      "Purchase memberships separately",
+      409,
+      "SEPARATE_MEMBERSHIP_CHECKOUT",
+    );
+
+  // Marketing consent requires versioned
+  // consent collection before activation.
+
+  if (request.marketingConsent) {
+    throw new CheckoutError(
+      "Marketing subscriptions are not available yet.",
+      400,
+      "MARKETING_CONSENT_DISABLED",
+    );
+  }
+
+  const requestHash = userId
+    ? createHash("sha256")
+        .update(`${userId}:${createRequestHash(request)}`)
+        .digest("hex")
+    : createRequestHash(request);
+
+  try {
+    return await prisma.$transaction(
+      async (tx) => {
+        // ----------------------------------
+        // Idempotency protection
+        // ----------------------------------
+
+        const existing = await tx.order.findUnique({
+          where: {
+            idempotencyKey: request.idempotencyKey,
+          },
+
+          include: ORDER_INCLUDE,
+        });
+
+        if (existing) {
+          return verifyExistingOrder(existing, requestHash);
+        }
+
+        // ----------------------------------
+        // Server-side pricing and capacity
+        // ----------------------------------
+
+        if (userId) {
+          const user = await tx.user.findUnique({ where: { id: userId } });
+          if (
+            !user?.isActive ||
+            user.email.toLowerCase() !== request.customer.email
+          )
+            throw new CheckoutError(
+              "Use your account email",
+              403,
+              "ACCOUNT_MISMATCH",
+            );
+        }
+        const quote = await calculateCheckoutQuote(request.items, tx);
+
+        // ----------------------------------
+        // Validate all reservations
+        // ----------------------------------
+
+        const validatedItems = [];
+
+        for (const item of quote.items) {
+          if (item.type === "MEMBERSHIP") {
+            await validateMembershipPurchase(tx, userId, item);
+            validatedItems.push({ item });
+            continue;
+          }
+          const startsAt = await verifyClassReservation(
+            tx,
+            item,
+            request.customer,
+          );
+
+          validatedItems.push({
+            item,
+            startsAt,
+          });
+        }
+
+        // ----------------------------------
+        // Create parent order
+        // ----------------------------------
+
+        const order = await tx.order.create({
+          data: {
+            reference: createOrderReference(),
+            userId,
+
+            guestFirstName: request.customer.firstName,
+
+            guestLastName: request.customer.lastName,
+
+            guestEmail: request.customer.email,
+
+            guestPhone: request.customer.phone,
+
+            status: "PENDING",
+
+            paymentStatus: "UNPAID",
+
+            paymentMethod: request.paymentMethod,
+
+            currency: quote.currency,
+
+            subtotalCents: quote.subtotalCents,
+
+            discountCents: quote.discountCents,
+
+            taxCents: quote.taxCents,
+
+            totalCents: quote.totalCents,
+
+            paidCents: 0,
+            refundedCents: 0,
+
+            marketingConsent: false,
+            smsConsent: false,
+            checkoutReminderConsent: false,
+
+            idempotencyKey: request.idempotencyKey,
+
+            requestHash,
+          },
+        });
+
+        // ----------------------------------
+        // Create linked reservations
+        // ----------------------------------
+
+        for (const { item, startsAt } of validatedItems) {
+          if (item.type === "MEMBERSHIP")
+            await reserveMembership(tx, order, item);
+          else await createWeeklyClassItem(tx, order, item, request, startsAt);
+        }
+
+        // ----------------------------------
+        // Return completed transaction data
+        // ----------------------------------
+
+        const created = await tx.order.findUniqueOrThrow({
+          where: {
+            id: order.id,
+          },
+
+          include: ORDER_INCLUDE,
+        });
+
+        if (created.totalCents === 0) {
+          await validateOrderFulfillment(tx, created);
+          const completed = await fulfillPaidOrder(tx, created, new Date());
+          return { order: completed, reused: false };
+        }
+        return {
+          order: created,
+          reused: false,
+        };
+      },
+
+      {
+        isolationLevel: "Serializable",
+        maxWait: 10000,
+        timeout: 60000,
+      },
+    );
+  } catch (error) {
+    if (error.code === "P2034" || error.code === "P2002") {
+      // A concurrent request may have already
+      // completed the same checkout.
+
+      const existing = await prisma.order.findUnique({
+        where: {
+          idempotencyKey: request.idempotencyKey,
+        },
+
+        include: ORDER_INCLUDE,
+      });
+
+      if (existing) {
+        return verifyExistingOrder(existing, requestHash);
+      }
+
+      throw new CheckoutError(
+        "Checkout availability changed. Please try again.",
+        409,
+        "CHECKOUT_CONFLICT",
+      );
+    }
+
+    throw error;
+  }
+};
+
+========================================
+FILE: src/services/membershipActivationService.js
+========================================
+import environment from "../config/env.js";
+import { CheckoutError } from "./checkoutPricingService.js";
+import { periodEnd } from "./membershipPeriodService.js";
+import { allocateMembershipBenefits } from "./membershipEntitlementService.js";
+export async function validateMembershipFulfillment(tx,order,item) {
+ const user=order.userId && await tx.user.findUnique({where:{id:order.userId}});
+ if (!user?.isActive || !item.productId || !item.metadata || item.totalCents<=0) throw new CheckoutError("Invalid membership reservation",409,"INVALID_MEMBERSHIP");
+ const plan=await tx.membershipPlan.findUnique({where:{id:item.productId}});
+ if (!plan?.isActive) throw new CheckoutError("Membership unavailable",409,"MEMBERSHIP_NOT_AVAILABLE");
+ const existing=await tx.membershipSubscription.findFirst({where:{userId:user.id,planId:plan.id,OR:[{status:{in:["PENDING","PAST_DUE","PAUSED","REQUIRES_REVIEW"]}},{status:{in:["ACTIVE","TRIALING"]},OR:[{currentPeriodEnd:null},{currentPeriodEnd:{gt:new Date()}}]}]}});
+ if(existing) throw new CheckoutError("Membership already exists",409,"MEMBERSHIP_EXISTS");
+}
+export async function activateMembership(tx,order,item,paidAt) {
+ const m=item.metadata; const end=periodEnd(paidAt,m);
+ const sub=await tx.membershipSubscription.create({data:{userId:order.userId,planId:item.productId,status:"ACTIVE",paymentProvider:"MANUAL",autoRenew:false,isLiveMode:!environment.isTest,planName:item.title,priceCents:item.totalCents,currency:order.currency,billingInterval:m.billingInterval,benefitsSnapshot:m,startsAt:paidAt,expiresAt:end,currentPeriodStart:paidAt,currentPeriodEnd:end,lastPaymentAt:paidAt,idempotencyKey:`membership:${item.id}`}});
+ const participant=await tx.membershipParticipant.create({data:{subscriptionId:sub.id,userId:order.userId,role:"OWNER",status:"ACTIVE",accessStartsAt:paidAt,accessEndsAt:end,activatedAt:paidAt}});
+ await tx.membershipBilling.create({data:{subscriptionId:sub.id,orderItemId:item.id,type:"INITIAL_PURCHASE",status:"PAID",currency:order.currency,subtotalCents:item.subtotalCents,discountCents:item.discountCents,taxCents:item.taxCents,totalCents:item.totalCents,paidCents:item.totalCents,periodStart:paidAt,periodEnd:end,provider:"MANUAL",isLiveMode:!environment.isTest,idempotencyKey:`billing:${item.id}`,paidAt}});
+ await allocateMembershipBenefits(tx,sub,participant,m,paidAt,end);
+}
+
+========================================
+FILE: src/services/paymentService.js
+========================================
+import { createHash } from "node:crypto";
+
+import environment from "../config/env.js";
+import prisma from "../lib/prisma.js";
+
+import { CheckoutError } from "./checkoutPricingService.js";
+
+import { manualPaymentSchema } from "../validators/paymentValidator.js";
+
+import {
+  validateOrderFulfillment,
+  fulfillPaidOrder,
+} from "./orderFulfillmentService.js";
+
+const orderInclude = {
+  items: {
+    include: {
+      weeklyClassBooking: true,
+    },
+  },
+  payments: true,
+};
+
+// ==========================================
+// STAFF AUTHORIZATION
+// ==========================================
+
+const verifyStaff = async (tx, staffId) => {
+  if (!staffId) {
+    throw new CheckoutError("Authentication required.", 401, "AUTH_REQUIRED");
+  }
+
+  const staff = await tx.user.findUnique({
+    where: { id: staffId },
+
+    select: {
+      id: true,
+      role: true,
+      isActive: true,
+    },
+  });
+
+  if (!staff?.isActive || !["ADMIN", "MANAGER"].includes(staff.role)) {
+    throw new CheckoutError(
+      "Payment recording is not permitted.",
+      403,
+      "FORBIDDEN",
+    );
+  }
+
+  return staff;
+};
+
+// ==========================================
+// MANUAL PAYMENT RECORDING
+// ==========================================
+
+export const recordManualPayment = async (input, staffId) => {
+  const parsed = manualPaymentSchema.safeParse(input);
+
+  if (!parsed.success) {
+    throw new CheckoutError(
+      "Invalid payment information.",
+      400,
+      "INVALID_PAYMENT",
+    );
+  }
+
+  const data = parsed.data;
+
+  // Local tests may record synthetic payments.
+  // Production requires payments to be enabled.
+
+  if (!environment.isTest && !environment.paymentsEnabled) {
+    throw new CheckoutError(
+      "Payment recording is disabled.",
+      503,
+      "PAYMENTS_DISABLED",
+    );
+  }
+
+  const requestHash = createHash("sha256")
+    .update(
+      JSON.stringify({
+        orderId: data.orderId,
+        method: data.method,
+        amountCents: data.amountCents,
+        externalReference: data.externalReference ?? null,
+        notes: data.notes ?? null,
+      }),
+    )
+    .digest("hex");
+
+  try {
+    return await prisma.$transaction(
+      async (tx) => {
+        const staff = await verifyStaff(tx, staffId);
+
+        // ----------------------------------
+        // Duplicate payment protection
+        // ----------------------------------
+
+        const existing = await tx.payment.findUnique({
+          where: {
+            idempotencyKey: data.idempotencyKey,
+          },
+        });
+
+        if (existing) {
+          if (
+            existing.provider !== "MANUAL" ||
+            existing.metadata?.requestHash !== requestHash
+          ) {
+            throw new CheckoutError(
+              "This payment request ID has already been used.",
+              409,
+              "IDEMPOTENCY_CONFLICT",
+            );
+          }
+
+          const order = await tx.order.findUniqueOrThrow({
+            where: {
+              id: existing.orderId,
+            },
+
+            include: orderInclude,
+          });
+
+          return {
+            payment: existing,
+            order,
+            reused: true,
+          };
+        }
+
+        // ----------------------------------
+        // Load and validate order
+        // ----------------------------------
+
+        const order = await tx.order.findUnique({
+          where: {
+            id: data.orderId,
+          },
+
+          include: orderInclude,
+        });
+
+        if (!order) {
+          throw new CheckoutError("Order not found.", 404, "ORDER_NOT_FOUND");
+        }
+
+        if (
+          order.status !== "PENDING" ||
+          order.paymentStatus !== "UNPAID" ||
+          order.paymentMethod !== "PAY_AT_STUDIO" ||
+          order.paidCents !== 0 ||
+          order.refundedCents !== 0 ||
+          order.payments.length !== 0
+        ) {
+          throw new CheckoutError(
+            "This order cannot accept a manual payment.",
+            409,
+            "ORDER_NOT_PAYABLE",
+          );
+        }
+
+        if (order.currency !== "USD" || data.amountCents !== order.totalCents) {
+          throw new CheckoutError(
+            "The payment must match the full order balance.",
+            409,
+            "INVALID_PAYMENT_AMOUNT",
+          );
+        }
+
+        // ----------------------------------
+        // Prevent reuse of external references
+        // ----------------------------------
+
+        if (data.externalReference) {
+          const duplicate = await tx.payment.findFirst({
+            where: {
+              provider: "MANUAL",
+              method: data.method,
+              externalReference: data.externalReference,
+              status: "SUCCEEDED",
+            },
+          });
+
+          if (duplicate) {
+            throw new CheckoutError(
+              "This payment reference has already been recorded.",
+              409,
+              "DUPLICATE_PAYMENT_REFERENCE",
+            );
+          }
+        }
+
+        await validateOrderFulfillment(tx, order);
+
+        const paidAt = new Date();
+
+        // ----------------------------------
+        // Record received payment
+        // ----------------------------------
+
+        const payment = await tx.payment.create({
+          data: {
+            orderId: order.id,
+
+            provider: "MANUAL",
+            method: data.method,
+            status: "SUCCEEDED",
+
+            currency: order.currency,
+            amountCents: data.amountCents,
+            refundedCents: 0,
+
+            idempotencyKey: data.idempotencyKey,
+
+            externalReference: data.externalReference ?? null,
+
+            recordedById: staff.id,
+
+            isLiveMode: !environment.isTest,
+
+            paidAt,
+
+            metadata: {
+              requestHash,
+              isTest: environment.isTest,
+              notes: data.notes ?? null,
+            },
+          },
+        });
+
+        // ----------------------------------
+        // Synchronize all reservations
+        // ----------------------------------
+
+        const completedOrder = await fulfillPaidOrder(tx, order, paidAt);
+
+        return {
+          payment,
+          order: completedOrder,
+          reused: false,
+        };
+      },
+
+      {
+        isolationLevel: "Serializable",
+        maxWait: 10000,
+        timeout: 60000,
+      },
+    );
+  } catch (error) {
+    if (error.code === "P2034" || error.code === "P2002") {
+      throw new CheckoutError(
+        "Payment processing conflict. Retry with the same request ID.",
+        409,
+        "PAYMENT_CONFLICT",
+      );
+    }
+
+    throw error;
+  }
+};
+
+========================================
+FILE: src/services/stripeSessionService.js
+========================================
+import prisma from "../lib/prisma.js";
+import {
+  getStripeClient,
+  createStripeCheckoutSession,
+  retrieveStripeCheckoutSession,
+} from "./stripeService.js";
+
+export const prepareStripeSession = async (orderId, userId) => {
+  getStripeClient();
+  if (!userId) {
+    throw new Error("Authentication required.");
+  }
+
+  const { order, payment } = await prisma.$transaction(
+    async (tx) => {
+      const order = await tx.order.findFirst({
+        where: {
+          id: orderId,
+          userId,
+        },
+        include: {
+          items: true,
+          payments: true,
+        },
+      });
+
+      if (!order) {
+        throw new Error("Order not found.");
+      }
+
+      if (
+        order.paymentMethod !== "ONLINE" ||
+        order.status !== "PENDING" ||
+        order.paymentStatus !== "UNPAID" ||
+        order.paidCents !== 0 ||
+        order.refundedCents !== 0 ||
+        order.currency !== "USD" ||
+        order.totalCents <= 0
+      ) {
+        throw new Error("Order is not eligible for online payment.");
+      }
+
+      const idempotencyKey = `fds-stripe-${order.id}`;
+
+      const payment = await tx.payment.upsert({
+        where: { idempotencyKey },
+
+        create: {
+          orderId: order.id,
+          provider: "STRIPE",
+          method: "CARD",
+          status: "PENDING",
+          currency: order.currency,
+          amountCents: order.totalCents,
+          refundedCents: 0,
+          idempotencyKey,
+          isLiveMode: false,
+        },
+
+        update: {},
+      });
+
+      if (
+        payment.orderId !== order.id ||
+        payment.provider !== "STRIPE" ||
+        payment.status !== "PENDING" ||
+        payment.amountCents !== order.totalCents ||
+        payment.currency !== order.currency ||
+        payment.isLiveMode !== false
+      ) {
+        throw new Error("Payment requires reconciliation.");
+      }
+
+      return { order, payment };
+    },
+    {
+      isolationLevel: "Serializable",
+    },
+  );
+
+  const session = payment.stripeCheckoutSessionId
+    ? await retrieveStripeCheckoutSession(payment.stripeCheckoutSessionId)
+    : await createStripeCheckoutSession(order);
+
+  if (
+    session.livemode !== false ||
+    session.client_reference_id !== order.id ||
+    session.metadata?.orderId !== order.id ||
+    session.amount_total !== order.totalCents ||
+    session.currency !== "usd"
+  ) {
+    throw new Error("Stripe session does not match order.");
+  }
+
+  const updated = await prisma.payment.updateMany({
+    where: {
+      id: payment.id,
+      status: "PENDING",
+      OR: [
+        { stripeCheckoutSessionId: null },
+        { stripeCheckoutSessionId: session.id },
+      ],
+    },
+    data: {
+      stripeCheckoutSessionId: session.id,
+    },
+  });
+
+  if (updated.count !== 1) {
+    throw new Error("Payment requires reconciliation.");
+  }
+
+  if (
+    session.status !== "open" ||
+    session.payment_status !== "unpaid" ||
+    !session.url
+  ) {
+    throw new Error("Stripe session is no longer payable.");
+  }
+
+  const checkoutUrl = new URL(session.url);
+
+  if (
+    checkoutUrl.protocol !== "https:" ||
+    checkoutUrl.hostname !== "checkout.stripe.com"
+  ) {
+    throw new Error("Invalid Stripe checkout URL.");
+  }
+
+  return {
+    reused: Boolean(payment.stripeCheckoutSessionId),
+    orderId: order.id,
+    sessionId: session.id,
+    checkoutUrl: checkoutUrl.href,
+  };
+};
+
+========================================
+FILE: prisma/schema.prisma
+========================================
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+// ==========================================
+// USER MANAGEMENT
+// ==========================================
+
+enum UserRole {
+  MEMBER
+  INSTRUCTOR
+  MANAGER
+  ADMIN
+}
+
+model User {
+  id           String   @id @default(uuid())
+  firstName    String
+  lastName     String
+  email        String   @unique
+  phone        String?
+  passwordHash String
+  role         UserRole @default(MEMBER)
+  isActive     Boolean  @default(true)
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  sessions      Session[]
+  taughtClasses DanceClass[]  @relation("ClassInstructor")
+  weeklyClasses WeeklyClass[] @relation("WeeklyClassInstructor")
+  bookings      Booking[]
+
+  // Cancellation management
+  studioCancellations StudioCancellation[] @relation("StudioCancelledBy")
+  classCancellations  ClassCancellation[]  @relation("ClassCancelledBy")
+
+  studioRestorations StudioCancellation[] @relation("StudioRestoredBy")
+  classRestorations  ClassCancellation[]  @relation("ClassRestoredBy")
+
+  // Studio rental management
+  studioRentals   StudioRental[]  @relation("RentalCustomer")
+  approvedRentals StudioRental[]  @relation("RentalApprover")
+  rentalPayments  RentalPayment[] @relation("RentalPaymentRecorder")
+
+  notifications          Notification[]
+  notificationDeliveries NotificationDelivery[]
+  notificationPreference NotificationPreference?
+
+  createdEvents Event[]        @relation("EventCreator")
+  eventBookings EventBooking[] @relation("EventCustomer")
+
+  // Customer purchase history
+  orders                  Order[]                  @relation("CustomerOrders")
+  // Customer memberships
+  membershipSubscriptions MembershipSubscription[] @relation("CustomerMemberships")
+  // Membership participation
+  membershipParticipants  MembershipParticipant[]  @relation("MembershipParticipants")
+
+  recordedMembershipUsages MembershipUsage[] @relation("MembershipUsageRecordedBy")
+
+  privateLessonPurchases PrivateLessonPurchase[] @relation("CustomerPrivateLessonPurchases")
+
+  preferredPrivateLessonPurchases PrivateLessonPurchase[] @relation("PreferredPrivateLessonInstructor")
+
+  instructorAvailability InstructorAvailability[] @relation("InstructorAvailability")
+
+  instructorAvailabilityExceptions InstructorAvailabilityException[] @relation("InstructorAvailabilityExceptions")
+
+  createdInstructorAvailabilityExceptions InstructorAvailabilityException[] @relation("CreatedInstructorAvailabilityExceptions")
+
+  cancelledInstructorAvailabilityExceptions InstructorAvailabilityException[] @relation("CancelledInstructorAvailabilityExceptions")
+
+  privateLessonReservations PrivateLessonReservation[] @relation("CustomerPrivateLessonReservations")
+
+  instructorPrivateLessonReservations PrivateLessonReservation[] @relation("InstructorPrivateLessonReservations")
+
+  assistantPrivateLessonReservations PrivateLessonReservation[] @relation("AssistantPrivateLessonReservations")
+
+  approvedPrivateLessonReservations PrivateLessonReservation[] @relation("ApprovedPrivateLessonReservations")
+
+  cancelledPrivateLessonReservations PrivateLessonReservation[] @relation("CancelledPrivateLessonReservations")
+
+  privateLessonParticipants PrivateLessonParticipant[] @relation("PrivateLessonParticipants")
+
+  markedPrivateLessonAttendance PrivateLessonParticipant[] @relation("PrivateLessonParticipantAttendance")
+
+  @@index([role])
+}
+
+// ==========================================
+// AUTHENTICATION AND SESSIONS
+// ==========================================
+
+model Session {
+  id        String    @id @default(uuid())
+  userId    String
+  tokenHash String    @unique
+  expiresAt DateTime
+  revokedAt DateTime?
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@index([expiresAt])
+}
+
+// ==========================================
+// CLASS ENUMS
+// ==========================================
+
+enum ClassLevel {
+  BEGINNER
+  INTERMEDIATE
+  ADVANCED
+  OPEN_LEVEL
+}
+
+enum BookingStatus {
+  CONFIRMED
+  CANCELLED
+}
+
+enum DayOfWeek {
+  MONDAY
+  TUESDAY
+  WEDNESDAY
+  THURSDAY
+  FRIDAY
+  SATURDAY
+  SUNDAY
+}
+
+enum WeeklyBookingStatus {
+  PENDING
+  CONFIRMED
+  CANCELLED
+}
+
+enum AttendanceStatus {
+  PRESENT
+  ABSENT
+  NO_SHOW
+}
+
+// ==========================================
+// INDIVIDUAL DANCE CLASSES
+// ==========================================
+
+model DanceClass {
+  id          String     @id @default(uuid())
+  title       String
+  description String?
+  level       ClassLevel @default(BEGINNER)
+
+  startsAt DateTime
+  endsAt   DateTime
+
+  capacity   Int @default(20)
+  priceCents Int @default(2000)
+
+  isActive Boolean @default(true)
+
+  instructorId String
+  instructor   User   @relation("ClassInstructor", fields: [instructorId], references: [id])
+
+  // Room assignment
+  roomId String?
+  room   StudioRoom? @relation(fields: [roomId], references: [id], onDelete: Restrict)
+
+  bookings Booking[]
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([instructorId])
+  @@index([startsAt])
+  @@index([roomId, startsAt])
+}
+
+// ==========================================
+// MEMBER BOOKINGS
+// ==========================================
+
+model Booking {
+  id String @id @default(uuid())
+
+  userId String
+  user   User   @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  danceClassId String
+  danceClass   DanceClass @relation(fields: [danceClassId], references: [id])
+
+  status BookingStatus @default(CONFIRMED)
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@unique([userId, danceClassId])
+  @@index([danceClassId, status])
+}
+
+// ==========================================
+// RECURRING WEEKLY CLASSES
+// ==========================================
+
+model WeeklyClass {
+  id          String     @id @default(uuid())
+  title       String
+  description String?
+  level       ClassLevel @default(BEGINNER)
+
+  dayOfWeek        DayOfWeek
+  startTimeMinutes Int
+  durationMinutes  Int
+
+  capacity   Int @default(20)
+  priceCents Int @default(2000)
+
+  isActive Boolean @default(true)
+
+  instructorId String
+  instructor   User   @relation("WeeklyClassInstructor", fields: [instructorId], references: [id])
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  // Room assignment
+  roomId String?
+  room   StudioRoom? @relation(fields: [roomId], references: [id], onDelete: Restrict)
+
+  bookings      WeeklyClassBooking[]
+  cancellations ClassCancellation[]
+
+  @@index([dayOfWeek, startTimeMinutes])
+  @@index([roomId, dayOfWeek, startTimeMinutes])
+  @@index([instructorId])
+}
+
+// ==========================================
+// PUBLIC WEEKLY CLASS BOOKINGS
+// ==========================================
+
+model WeeklyClassBooking {
+  id String @id @default(uuid())
+
+  bookingReference String
+
+  // Guest information
+  guestFirstName String
+  guestLastName  String
+  guestEmail     String
+  guestPhone     String
+
+  // Weekly class relationship
+  weeklyClassId String
+  weeklyClass   WeeklyClass @relation(fields: [weeklyClassId], references: [id], onDelete: Restrict)
+
+  // Actual class date
+  classDate DateTime @db.Date
+
+  status WeeklyBookingStatus @default(PENDING)
+
+  // Payment
+  priceCents Int
+  paidAt     DateTime?
+
+  marketingConsent Boolean @default(false)
+
+  // Transactional SMS consent, independent of marketing consent
+  smsConsent        Boolean   @default(false)
+  smsConsentAt      DateTime?
+  smsConsentVersion String?
+
+  notifications          Notification[]
+  notificationDeliveries NotificationDelivery[]
+
+  notes String?
+
+  // Attendance management
+  attendanceStatus     AttendanceStatus?
+  attendanceMarkedAt   DateTime?
+  attendanceMarkedById String?
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  // Centralized checkout relationship
+  orderItemId String?    @unique
+  orderItem   OrderItem? @relation(fields: [orderItemId], references: [id], onDelete: Restrict)
+
+  membershipUsages MembershipUsage[]
+
+  @@index([weeklyClassId, classDate, status])
+  @@index([guestEmail])
+  @@index([bookingReference])
+  @@index([attendanceStatus])
+}
+
+// ==========================================
+// STUDIO-WIDE CLASS CANCELLATIONS
+// ==========================================
+
+model StudioCancellation {
+  id String @id @default(uuid())
+
+  // Cancel all recurring classes on this date
+  classDate DateTime @unique @db.Date
+
+  reason String
+
+  // Optional message displayed to customers
+  publicMessage String?
+
+  // False means the cancellation was restored
+  isActive Boolean @default(true)
+
+  // Staff member responsible for cancellation
+  cancelledById String
+  cancelledBy   User   @relation("StudioCancelledBy", fields: [cancelledById], references: [id], onDelete: Restrict)
+
+  cancelledAt DateTime @default(now())
+
+  // Restoration information
+  restoredById String?
+  restoredBy   User?   @relation("StudioRestoredBy", fields: [restoredById], references: [id], onDelete: Restrict)
+
+  restoredAt DateTime?
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([isActive, classDate])
+  @@index([cancelledById])
+}
+
+// ==========================================
+// INDIVIDUAL CLASS CANCELLATIONS
+// ==========================================
+
+model ClassCancellation {
+  id String @id @default(uuid())
+
+  // The recurring class being cancelled
+  weeklyClassId String
+  weeklyClass   WeeklyClass @relation(fields: [weeklyClassId], references: [id], onDelete: Restrict)
+
+  // Cancel only this specific occurrence
+  classDate DateTime @db.Date
+
+  reason String
+
+  // Optional message displayed to customers
+  publicMessage String?
+
+  isActive Boolean @default(true)
+
+  // Staff member responsible for cancellation
+  cancelledById String
+  cancelledBy   User   @relation("ClassCancelledBy", fields: [cancelledById], references: [id], onDelete: Restrict)
+
+  cancelledAt DateTime @default(now())
+
+  // Restoration information
+  restoredById String?
+  restoredBy   User?   @relation("ClassRestoredBy", fields: [restoredById], references: [id], onDelete: Restrict)
+
+  restoredAt DateTime?
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  // Prevent duplicate cancellations
+  @@unique([weeklyClassId, classDate])
+  @@index([classDate, isActive])
+  @@index([cancelledById])
+}
+
+enum RentalStatus {
+  PENDING
+  APPROVED
+  CONFIRMED
+  COMPLETED
+  CANCELLED
+  REJECTED
+}
+
+enum RentalPaymentType {
+  DEPOSIT
+  BALANCE
+  FULL_PAYMENT
+  REFUND
+}
+
+enum RentalPaymentMethod {
+  CASH
+  ZELLE
+  CARD
+  BANK_TRANSFER
+  OTHER
+}
+
+model StudioRoom {
+  id                               String                            @id @default(uuid())
+  name                             String                            @unique
+  description                      String?
+  capacity                         Int?
+  areaSquareFeet                   Int?
+  amenities                        String[]                          @default([])
+  photoUrls                        String[]                          @default([])
+  isActive                         Boolean                           @default(true)
+  createdAt                        DateTime                          @default(now())
+  updatedAt                        DateTime                          @updatedAt
+  weeklyClasses                    WeeklyClass[]
+  danceClasses                     DanceClass[]
+  rates                            RentalRate[]
+  rentals                          RentalRoom[]
+  blocks                           RoomBlock[]
+  operatingHours                   RoomOperatingHours[]
+  eventSessions                    EventSession[]
+  instructorAvailability           InstructorAvailability[]
+  instructorAvailabilityExceptions InstructorAvailabilityException[]
+  privateLessonReservations        PrivateLessonReservation[]
+}
+
+model RentalCategory {
+  id          String         @id @default(uuid())
+  name        String         @unique
+  description String?
+  isActive    Boolean        @default(true)
+  createdAt   DateTime       @default(now())
+  updatedAt   DateTime       @updatedAt
+  rates       RentalRate[]
+  rentals     StudioRental[]
+}
+
+model RentalRate {
+  id                      String         @id @default(uuid())
+  roomId                  String
+  room                    StudioRoom     @relation(fields: [roomId], references: [id], onDelete: Restrict)
+  categoryId              String
+  category                RentalCategory @relation(fields: [categoryId], references: [id], onDelete: Restrict)
+  hourlyRateCents         Int
+  minimumMinutes          Int            @default(60)
+  billingIncrementMinutes Int            @default(60)
+  depositBasisPoints      Int            @default(5000)
+  depositRefundable       Boolean        @default(false)
+  isActive                Boolean        @default(true)
+  createdAt               DateTime       @default(now())
+  updatedAt               DateTime       @updatedAt
+
+  @@unique([roomId, categoryId])
+}
+
+model StudioRental {
+  id                   String          @id @default(uuid())
+  reference            String          @unique @default(uuid())
+  customerId           String?
+  customer             User?           @relation("RentalCustomer", fields: [customerId], references: [id], onDelete: SetNull)
+  contactName          String
+  contactEmail         String
+  contactPhone         String
+  categoryId           String
+  category             RentalCategory  @relation(fields: [categoryId], references: [id], onDelete: Restrict)
+  startsAt             DateTime        @db.Timestamptz(3)
+  endsAt               DateTime        @db.Timestamptz(3)
+  status               RentalStatus    @default(PENDING)
+  guestCount           Int?
+  notes                String?
+  totalCents           Int
+  cleaningFeeCents     Int             @default(0)
+  depositRequiredCents Int
+  depositRefundable    Boolean         @default(false)
+  agreementVersion     String?
+  agreementAcceptedAt  DateTime?
+  approvedById         String?
+  approvedBy           User?           @relation("RentalApprover", fields: [approvedById], references: [id], onDelete: Restrict)
+  approvedAt           DateTime?
+  cancelledAt          DateTime?
+  cancellationReason   String?
+  seriesId             String?
+  series               RentalSeries?   @relation(fields: [seriesId], references: [id], onDelete: Restrict)
+  rooms                RentalRoom[]
+  payments             RentalPayment[]
+  createdAt            DateTime        @default(now())
+  updatedAt            DateTime        @updatedAt
+
+  // Centralized checkout relationships
+  orderItems OrderItem[]
+
+  @@index([status, startsAt, endsAt])
+  @@index([customerId])
+  @@index([seriesId])
+}
+
+model RentalRoom {
+  rentalId        String
+  rental          StudioRental @relation(fields: [rentalId], references: [id], onDelete: Restrict)
+  roomId          String
+  room            StudioRoom   @relation(fields: [roomId], references: [id], onDelete: Restrict)
+  hourlyRateCents Int
+  billedMinutes   Int
+  subtotalCents   Int
+
+  @@id([rentalId, roomId])
+  @@index([roomId])
+}
+
+model RentalPayment {
+  id           String              @id @default(uuid())
+  rentalId     String
+  rental       StudioRental        @relation(fields: [rentalId], references: [id], onDelete: Restrict)
+  type         RentalPaymentType
+  method       RentalPaymentMethod
+  amountCents  Int
+  reference    String?
+  paidAt       DateTime            @default(now())
+  recordedById String?
+  recordedBy   User?               @relation("RentalPaymentRecorder", fields: [recordedById], references: [id], onDelete: Restrict)
+  createdAt    DateTime            @default(now())
+
+  // Centralized payment relationship
+  paymentId String?  @unique
+  payment   Payment? @relation(fields: [paymentId], references: [id], onDelete: Restrict)
+
+  @@index([rentalId, paidAt])
+}
+
+// Groups individual dated reservations into a recurring arrangement.
+model RentalSeries {
+  id        String         @id @default(uuid())
+  name      String
+  notes     String?
+  isActive  Boolean        @default(true)
+  rentals   StudioRental[]
+  createdAt DateTime       @default(now())
+  updatedAt DateTime       @updatedAt
+}
+
+model RoomBlock {
+  id        String     @id @default(uuid())
+  roomId    String
+  room      StudioRoom @relation(fields: [roomId], references: [id], onDelete: Restrict)
+  startsAt  DateTime   @db.Timestamptz(3)
+  endsAt    DateTime   @db.Timestamptz(3)
+  reason    String
+  isActive  Boolean    @default(true)
+  createdAt DateTime   @default(now())
+  updatedAt DateTime   @updatedAt
+
+  @@index([roomId, isActive, startsAt, endsAt])
+}
+
+model RoomOperatingHours {
+  id              String     @id @default(uuid())
+  roomId          String
+  room            StudioRoom @relation(fields: [roomId], references: [id], onDelete: Restrict)
+  dayOfWeek       DayOfWeek
+  opensAtMinutes  Int
+  closesAtMinutes Int
+
+  @@unique([roomId, dayOfWeek, opensAtMinutes])
+}
+
+// ==========================================
+// STUDIO RENTAL PRICING
+// ==========================================
+
+enum RentalPricingScope {
+  SINGLE_ROOM
+  ENTIRE_STUDIO
+  LARGE_GROUP
+}
+
+enum RentalDayType {
+  EVERY_DAY
+  WEEKDAY
+  WEEKEND
+}
+
+model RentalPricingRule {
+  id String @id @default(uuid())
+
+  name        String
+  description String?
+
+  scope   RentalPricingScope
+  dayType RentalDayType      @default(EVERY_DAY)
+
+  // Time configuration
+  startTimeMinutes Int @default(0)
+  endTimeMinutes   Int @default(1440)
+
+  // Pricing configuration
+  hourlyRateCents Int?
+  requiresQuote   Boolean @default(false)
+
+  // Additional fees
+  cleaningFeeCents Int @default(0)
+
+  // Rental policies
+  minimumMinutes          Int     @default(60)
+  billingIncrementMinutes Int     @default(60)
+  depositBasisPoints      Int     @default(5000)
+  depositRefundable       Boolean @default(false)
+
+  // Large group configuration
+  minimumGuestCount Int?
+
+  // Status
+  isActive Boolean @default(true)
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@unique([scope, dayType, startTimeMinutes, endTimeMinutes])
+  @@index([scope, dayType, isActive])
+}
+
+// ==========================================
+// NOTIFICATIONS AND DELIVERY QUEUE
+// ==========================================
+
+enum NotificationType {
+  // Existing booking notifications
+  BOOKING_RECEIVED
+  BOOKING_CONFIRMED
+  BOOKING_CANCELLED
+  CLASS_CANCELLED
+  CLASS_RESTORED
+  CLASS_REMINDER
+  CLASS_RESCHEDULED
+
+  // Checkout notifications
+  CHECKOUT_STARTED
+  CHECKOUT_ABANDONED
+  CHECKOUT_EXPIRED
+  ORDER_CONFIRMED
+  ORDER_CANCELLED
+  ORDER_COMPLETED
+
+  // Payment notifications
+  PAYMENT_RECEIVED
+  PAYMENT_FAILED
+  PAYMENT_REMINDER
+  PAYMENT_DUE
+  PAYMENT_OVERDUE
+  PAYMENT_RECEIPT
+
+  // Refund notifications
+  REFUND_REQUESTED
+  REFUND_APPROVED
+  REFUND_COMPLETED
+  REFUND_FAILED
+  REFUND_REJECTED
+
+  // Event notifications
+  EVENT_BOOKING_CONFIRMED
+  EVENT_REMINDER
+  EVENT_CANCELLED
+  EVENT_RESCHEDULED
+
+  // Private lesson notifications
+  PRIVATE_LESSON_CONFIRMED
+  PRIVATE_LESSON_REMINDER
+  PRIVATE_LESSON_CANCELLED
+  PRIVATE_LESSON_RESCHEDULED
+
+  // Studio rental notifications
+  RENTAL_CONFIRMED
+  RENTAL_REMINDER
+  RENTAL_DEPOSIT_RECEIVED
+  RENTAL_BALANCE_DUE
+  RENTAL_CANCELLED
+
+  // Membership notifications
+  MEMBERSHIP_ACTIVATED
+  MEMBERSHIP_RENEWAL_REMINDER
+  MEMBERSHIP_RENEWED
+  MEMBERSHIP_PAYMENT_FAILED
+  MEMBERSHIP_EXPIRING
+  MEMBERSHIP_EXPIRED
+  MEMBERSHIP_CANCELLED
+}
+
+enum NotificationChannel {
+  EMAIL
+  SMS
+}
+
+enum NotificationDeliveryStatus {
+  PENDING
+  PROCESSING
+  SENT
+  DELIVERED
+  FAILED
+  CANCELLED
+}
+
+model Notification {
+  id              String              @id @default(uuid())
+  userId          String
+  user            User                @relation(fields: [userId], references: [id], onDelete: Cascade)
+  weeklyBookingId String?
+  weeklyBooking   WeeklyClassBooking? @relation(fields: [weeklyBookingId], references: [id], onDelete: Restrict)
+  type            NotificationType
+  title           String
+  message         String
+  data            Json?
+  dedupeKey       String              @unique
+  readAt          DateTime?           @db.Timestamptz(3)
+  createdAt       DateTime            @default(now()) @db.Timestamptz(3)
+
+  orderId String?
+  order   Order?  @relation(fields: [orderId], references: [id], onDelete: Restrict)
+
+  @@index([userId, readAt, createdAt])
+  @@index([weeklyBookingId])
+  @@index([orderId])
+}
+
+model NotificationDelivery {
+  id                String                     @id @default(uuid())
+  userId            String?
+  user              User?                      @relation(fields: [userId], references: [id], onDelete: SetNull)
+  weeklyBookingId   String?
+  weeklyBooking     WeeklyClassBooking?        @relation(fields: [weeklyBookingId], references: [id], onDelete: Restrict)
+  type              NotificationType
+  channel           NotificationChannel
+  recipient         String
+  subject           String?
+  payload           Json
+  dedupeKey         String                     @unique
+  status            NotificationDeliveryStatus @default(PENDING)
+  scheduledAt       DateTime                   @default(now()) @db.Timestamptz(3)
+  nextAttemptAt     DateTime                   @default(now()) @db.Timestamptz(3)
+  expiresAt         DateTime?                  @db.Timestamptz(3)
+  attemptCount      Int                        @default(0)
+  maxAttempts       Int                        @default(5)
+  lockedUntil       DateTime?                  @db.Timestamptz(3)
+  lockToken         String?
+  provider          String?
+  providerMessageId String?
+  lastError         String?
+  sentAt            DateTime?                  @db.Timestamptz(3)
+  deliveredAt       DateTime?                  @db.Timestamptz(3)
+  createdAt         DateTime                   @default(now()) @db.Timestamptz(3)
+  updatedAt         DateTime                   @updatedAt @db.Timestamptz(3)
+
+  orderId String?
+  order   Order?  @relation(fields: [orderId], references: [id], onDelete: Restrict)
+
+  @@index([status, nextAttemptAt])
+  @@index([status, lockedUntil])
+  @@index([weeklyBookingId, status])
+  @@index([userId, createdAt])
+  @@index([provider, providerMessageId])
+  @@index([orderId, status])
+}
+
+model NotificationPreference {
+  id                String    @id @default(uuid())
+  userId            String    @unique
+  user              User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  dashboardEnabled  Boolean   @default(true)
+  emailEnabled      Boolean   @default(true)
+  smsEnabled        Boolean   @default(false)
+  smsConsentAt      DateTime?
+  smsConsentVersion String?
+  remindersEnabled  Boolean   @default(true)
+  createdAt         DateTime  @default(now())
+  updatedAt         DateTime  @updatedAt
+}
+
+// ==========================================
+// EVENT MANAGEMENT
+// ==========================================
+
+enum EventType {
+  WEEKEND_INTENSIVE
+  DANCE_WORKSHOP
+  SOCIAL
+  MASTERCLASS
+  LIVE_CONCERT
+  FESTIVAL
+  SPECIAL_EVENT
+  OTHER
+}
+
+enum EventStatus {
+  DRAFT
+  PUBLISHED
+  CANCELLED
+  COMPLETED
+  ARCHIVED
+}
+
+enum EventSessionType {
+  WORKSHOP
+  MASTERCLASS
+  SOCIAL
+  PERFORMANCE
+  REHEARSAL
+  OTHER
+}
+
+enum EventBookingStatus {
+  PENDING
+  CONFIRMED
+  CANCELLED
+}
+
+enum EventPaymentStatus {
+  UNPAID
+  PARTIALLY_PAID
+  PAID
+  REFUNDED
+}
+
+model Event {
+  id                   String      @id @default(uuid())
+  slug                 String      @unique
+  title                String
+  subtitle             String?
+  description          String?
+  category             String?
+  type                 EventType
+  status               EventStatus @default(DRAFT)
+  instructorName       String?
+  level                String?
+  startDate            DateTime    @db.Date
+  endDate              DateTime    @db.Date
+  startsAt             DateTime?   @db.Timestamptz(3)
+  endsAt               DateTime?   @db.Timestamptz(3)
+  timezone             String      @default("America/Los_Angeles")
+  timeLabel            String?
+  durationLabel        String?
+  location             String?
+  address              String?
+  imageUrl             String?
+  imageFit             String      @default("contain")
+  highlight            String?
+  announcement         String?
+  buttonLabel          String      @default("Register Now")
+  featured             Boolean     @default(false)
+  showInHero           Boolean     @default(false)
+  rehearsalInfo        Json?
+  capacity             Int?
+  registrationEnabled  Boolean     @default(false)
+  registrationOpensAt  DateTime?   @db.Timestamptz(3)
+  registrationClosesAt DateTime?   @db.Timestamptz(3)
+  publishedAt          DateTime?   @db.Timestamptz(3)
+  cancelledAt          DateTime?   @db.Timestamptz(3)
+  cancellationReason   String?
+
+  // Duplicate request protection
+  idempotencyKey String? @unique
+  requestHash    String?
+
+  createdById String?
+  createdBy   User?   @relation("EventCreator", fields: [createdById], references: [id], onDelete: SetNull)
+
+  sessions    EventSession[]
+  ticketTypes EventTicketType[]
+  bookings    EventBooking[]
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([status, startDate])
+  @@index([featured, status])
+  @@index([showInHero, status])
+  @@index([type])
+  @@index([createdById])
+}
+
+model EventSession {
+  id             String               @id @default(uuid())
+  eventId        String
+  event          Event                @relation(fields: [eventId], references: [id], onDelete: Restrict)
+  title          String
+  description    String?
+  type           EventSessionType     @default(WORKSHOP)
+  instructorName String?
+  level          String?
+  sessionDate    DateTime             @db.Date
+  startsAt       DateTime?            @db.Timestamptz(3)
+  endsAt         DateTime?            @db.Timestamptz(3)
+  timeLabel      String?
+  durationLabel  String?
+  roomId         String?
+  room           StudioRoom?          @relation(fields: [roomId], references: [id], onDelete: Restrict)
+  location       String?
+  capacity       Int?
+  sortOrder      Int                  @default(0)
+  isActive       Boolean              @default(true)
+  tickets        EventTicketSession[]
+  createdAt      DateTime             @default(now())
+  updatedAt      DateTime             @updatedAt
+
+  @@unique([id, eventId])
+  @@index([eventId, sessionDate])
+  @@index([roomId, startsAt])
+}
+
+model EventTicketType {
+  id                  String               @id @default(uuid())
+  eventId             String
+  event               Event                @relation(fields: [eventId], references: [id], onDelete: Restrict)
+  name                String
+  description         String?
+  priceCents          Int
+  quantityAvailable   Int?
+  maxPerBooking       Int                  @default(10)
+  salesStartAt        DateTime?            @db.Timestamptz(3)
+  salesEndAt          DateTime?            @db.Timestamptz(3)
+  includesAllSessions Boolean              @default(false)
+  benefits            String[]             @default([])
+  sortOrder           Int                  @default(0)
+  isActive            Boolean              @default(true)
+  sessions            EventTicketSession[]
+  bookingItems        EventBookingItem[]
+  createdAt           DateTime             @default(now())
+  updatedAt           DateTime             @updatedAt
+
+  @@unique([eventId, name])
+  @@unique([id, eventId])
+  @@index([eventId, isActive])
+  @@index([salesStartAt, salesEndAt])
+}
+
+model EventTicketSession {
+  eventId      String
+  ticketTypeId String
+  ticketType   EventTicketType @relation(fields: [ticketTypeId, eventId], references: [id, eventId], onDelete: Restrict)
+  sessionId    String
+  session      EventSession    @relation(fields: [sessionId, eventId], references: [id, eventId], onDelete: Restrict)
+
+  @@id([ticketTypeId, sessionId])
+  @@index([sessionId])
+}
+
+model EventBooking {
+  id                 String             @id @default(uuid())
+  bookingReference   String             @unique @default(uuid())
+  eventId            String
+  event              Event              @relation(fields: [eventId], references: [id], onDelete: Restrict)
+  userId             String?
+  user               User?              @relation("EventCustomer", fields: [userId], references: [id], onDelete: SetNull)
+  guestFirstName     String
+  guestLastName      String
+  guestEmail         String
+  guestPhone         String
+  status             EventBookingStatus @default(PENDING)
+  totalCents         Int
+  paymentStatus      EventPaymentStatus @default(UNPAID)
+  paidCents          Int                @default(0)
+  paidAt             DateTime?          @db.Timestamptz(3)
+  marketingConsent   Boolean            @default(false)
+  notes              String?
+  confirmedAt        DateTime?          @db.Timestamptz(3)
+  cancelledAt        DateTime?          @db.Timestamptz(3)
+  cancellationReason String?
+  items              EventBookingItem[]
+  createdAt          DateTime           @default(now())
+  updatedAt          DateTime           @updatedAt
+
+  // Centralized checkout relationship
+  orderId String?
+  order   Order?  @relation(fields: [orderId], references: [id], onDelete: Restrict)
+
+  @@unique([id, eventId])
+  @@index([eventId, status])
+  @@index([userId])
+  @@index([guestEmail])
+  @@index([paymentStatus])
+  @@index([orderId])
+}
+
+model EventBookingItem {
+  id             String          @id @default(uuid())
+  eventId        String
+  bookingId      String
+  booking        EventBooking    @relation(fields: [bookingId, eventId], references: [id, eventId], onDelete: Restrict)
+  ticketTypeId   String
+  ticketType     EventTicketType @relation(fields: [ticketTypeId, eventId], references: [id, eventId], onDelete: Restrict)
+  ticketName     String
+  quantity       Int
+  unitPriceCents Int
+  subtotalCents  Int
+  createdAt      DateTime        @default(now())
+  updatedAt      DateTime        @updatedAt
+
+  // Centralized checkout item relationship
+  orderItemId String?    @unique
+  orderItem   OrderItem? @relation(fields: [orderItemId], references: [id], onDelete: Restrict)
+
+  @@unique([bookingId, ticketTypeId])
+  @@index([ticketTypeId])
+}
+
+// ==========================================
+// CENTRALIZED CHECKOUT AND ORDERS
+// ==========================================
+
+enum OrderStatus {
+  PENDING
+  PROCESSING
+  COMPLETED
+  CANCELLED
+  EXPIRED
+  REQUIRES_REVIEW
+}
+
+enum OrderPaymentStatus {
+  UNPAID
+  PROCESSING
+  PARTIALLY_PAID
+  PAID
+  FAILED
+  PARTIALLY_REFUNDED
+  REFUNDED
+}
+
+enum OrderPaymentMethod {
+  ONLINE
+  PAY_AT_STUDIO
+}
+
+model Order {
+  id        String @id @default(uuid())
+  reference String @unique @default(uuid())
+
+  // Customer information
+  guestFirstName String
+  // Optional registered customer
+  userId         String?
+  user           User?   @relation("CustomerOrders", fields: [userId], references: [id], onDelete: SetNull)
+  guestLastName  String
+  guestEmail     String
+  guestPhone     String
+
+  // Order lifecycle
+  status        OrderStatus        @default(PENDING)
+  paymentStatus OrderPaymentStatus @default(UNPAID)
+  paymentMethod OrderPaymentMethod
+
+  // Financial information
+  currency      String @default("USD")
+  subtotalCents Int
+  discountCents Int    @default(0)
+  taxCents      Int    @default(0)
+  totalCents    Int
+  paidCents     Int    @default(0)
+  refundedCents Int    @default(0)
+
+  // Customer communication preferences
+  marketingConsent        Boolean   @default(false)
+  marketingConsentAt      DateTime? @db.Timestamptz(3)
+  marketingConsentVersion String?
+
+  // SMS consent
+  smsConsent        Boolean   @default(false)
+  smsConsentAt      DateTime? @db.Timestamptz(3)
+  smsConsentVersion String?
+
+  // Checkout recovery consent
+  checkoutReminderConsent   Boolean   @default(false)
+  checkoutReminderConsentAt DateTime? @db.Timestamptz(3)
+  remindersOptedOutAt       DateTime? @db.Timestamptz(3)
+
+  // Payment deadlines
+  paymentDueAt DateTime? @db.Timestamptz(3)
+
+  // Checkout activity
+  lastActivityAt DateTime @default(now()) @db.Timestamptz(3)
+
+  // Secure checkout recovery
+  recoveryTokenHash      String?   @unique
+  recoveryTokenExpiresAt DateTime? @db.Timestamptz(3)
+
+  // Duplicate request protection
+  idempotencyKey String @unique
+  requestHash    String
+
+  // Order lifecycle timestamps
+  expiresAt   DateTime? @db.Timestamptz(3)
+  paidAt      DateTime? @db.Timestamptz(3)
+  completedAt DateTime? @db.Timestamptz(3)
+  cancelledAt DateTime? @db.Timestamptz(3)
+
+  createdAt DateTime @default(now()) @db.Timestamptz(3)
+  updatedAt DateTime @updatedAt @db.Timestamptz(3)
+
+  // Order relationships
+  items                  OrderItem[]
+  payments               Payment[]
+  notifications          Notification[]
+  notificationDeliveries NotificationDelivery[]
+  eventBookings          EventBooking[]
+
+  @@index([guestEmail])
+  @@index([status, expiresAt])
+  @@index([paymentStatus])
+  @@index([createdAt])
+  @@index([status, lastActivityAt])
+  @@index([paymentStatus, paymentDueAt])
+  @@index([userId, createdAt])
+}
+
+// ==========================================
+// ORDER ITEMS
+// ==========================================
+
+enum OrderItemType {
+  WEEKLY_CLASS
+  DANCE_CLASS
+  EVENT_TICKET
+  MEMBERSHIP
+  PRIVATE_LESSON
+  PRIVATE_LESSON_PACKAGE
+  STUDIO_RENTAL_DEPOSIT
+  STUDIO_RENTAL_BALANCE
+  STUDIO_RENTAL_FULL
+  OTHER
+}
+
+enum OrderItemStatus {
+  PENDING
+  RESERVED
+  FULFILLED
+  CANCELLED
+  EXPIRED
+  REQUIRES_REVIEW
+}
+
+model OrderItem {
+  id String @id @default(uuid())
+
+  // Parent order
+  orderId String
+  order   Order  @relation(fields: [orderId], references: [id], onDelete: Restrict)
+
+  // Product information
+  type        OrderItemType
+  title       String
+  description String?
+
+  // Product reference
+  productId String?
+
+  // Purchase price snapshot
+  quantity       Int @default(1)
+  unitPriceCents Int
+  subtotalCents  Int
+  discountCents  Int @default(0)
+  taxCents       Int @default(0)
+  totalCents     Int
+
+  // Fulfillment
+  status OrderItemStatus @default(PENDING)
+
+  // Service scheduling
+  serviceDate DateTime? @db.Date
+  startsAt    DateTime? @db.Timestamptz(3)
+  endsAt      DateTime? @db.Timestamptz(3)
+
+  // Additional service information
+  metadata Json?
+
+  // Lifecycle timestamps
+  fulfilledAt DateTime? @db.Timestamptz(3)
+  cancelledAt DateTime? @db.Timestamptz(3)
+
+  createdAt DateTime @default(now()) @db.Timestamptz(3)
+  updatedAt DateTime @updatedAt @db.Timestamptz(3)
+
+  // Weekly class booking relationship
+  weeklyClassBooking WeeklyClassBooking?
+  eventBookingItem   EventBookingItem?
+
+  // Studio rental checkout relationship
+  studioRentalId String?
+  studioRental   StudioRental? @relation(fields: [studioRentalId], references: [id], onDelete: Restrict)
+
+  membershipUsages MembershipUsage[]
+
+  // Membership billing relationship
+  membershipBilling MembershipBilling?
+
+  privateLessonPurchase PrivateLessonPurchase?
+
+  privateLessonReservation PrivateLessonReservation?
+
+  @@index([orderId])
+  @@index([type, productId])
+  @@index([status])
+  @@index([serviceDate])
+  @@index([studioRentalId, type])
+}
+
+// ==========================================
+// CENTRALIZED PAYMENT MANAGEMENT
+// ==========================================
+
+enum PaymentProvider {
+  STRIPE
+  MANUAL
+}
+
+enum PaymentMethod {
+  CARD
+  CASH
+  ZELLE
+  BANK_TRANSFER
+  OTHER
+}
+
+enum PaymentStatus {
+  PENDING
+  PROCESSING
+  SUCCEEDED
+  FAILED
+  CANCELLED
+  PARTIALLY_REFUNDED
+  REFUNDED
+}
+
+model Payment {
+  id        String @id @default(uuid())
+  reference String @unique @default(uuid())
+
+  // Parent order
+  orderId String
+  order   Order  @relation(fields: [orderId], references: [id], onDelete: Restrict)
+
+  // Payment information
+  provider PaymentProvider
+  method   PaymentMethod?
+  status   PaymentStatus   @default(PENDING)
+
+  // Financial information
+  currency      String @default("USD")
+  amountCents   Int
+  refundedCents Int    @default(0)
+
+  // Stripe references
+  stripeCheckoutSessionId String? @unique
+  stripePaymentIntentId   String? @unique
+  stripeChargeId          String? @unique
+  stripeCustomerId        String?
+
+  // Duplicate payment protection
+  idempotencyKey String @unique
+
+  // Test and live payment separation
+  isLiveMode Boolean @default(false)
+
+  // Manual payment information
+  externalReference String?
+  recordedById      String?
+
+  // Failure information
+  failureCode    String?
+  failureMessage String?
+
+  // Additional information
+  metadata Json?
+
+  // Payment lifecycle
+  paidAt      DateTime? @db.Timestamptz(3)
+  failedAt    DateTime? @db.Timestamptz(3)
+  cancelledAt DateTime? @db.Timestamptz(3)
+
+  createdAt DateTime @default(now()) @db.Timestamptz(3)
+  updatedAt DateTime @updatedAt @db.Timestamptz(3)
+
+  // Existing rental payment relationship
+  rentalPayment RentalPayment?
+
+  // Refund relationships
+  refunds Refund[]
+
+  @@index([orderId, status])
+  @@index([provider, status])
+  @@index([stripeCustomerId])
+  @@index([createdAt])
+  @@index([isLiveMode, status])
+}
+
+// ==========================================
+// CENTRALIZED REFUND MANAGEMENT
+// ==========================================
+
+enum RefundStatus {
+  REQUESTED
+  APPROVED
+  PROCESSING
+  SUCCEEDED
+  FAILED
+  REJECTED
+  CANCELLED
+}
+
+enum RefundReason {
+  CUSTOMER_REQUEST
+  CLASS_CANCELLED
+  EVENT_CANCELLED
+  RENTAL_CANCELLED
+  DUPLICATE_PAYMENT
+  INCORRECT_AMOUNT
+  SERVICE_UNAVAILABLE
+  OTHER
+}
+
+model Refund {
+  id        String @id @default(uuid())
+  reference String @unique @default(uuid())
+
+  // Original payment
+  paymentId String
+  payment   Payment @relation(fields: [paymentId], references: [id], onDelete: Restrict)
+
+  // Refund information
+  status RefundStatus @default(REQUESTED)
+  reason RefundReason
+  notes  String?
+
+  // Financial information
+  currency    String @default("USD")
+  amountCents Int
+
+  // Provider information
+  stripeRefundId    String? @unique
+  externalReference String?
+
+  // Duplicate refund protection
+  idempotencyKey String @unique
+
+  // Staff authorization
+  requestedById String?
+  approvedById  String?
+  processedById String?
+
+  // Failure information
+  failureCode    String?
+  failureMessage String?
+
+  // Refund lifecycle
+  requestedAt DateTime  @default(now()) @db.Timestamptz(3)
+  approvedAt  DateTime? @db.Timestamptz(3)
+  processedAt DateTime? @db.Timestamptz(3)
+  failedAt    DateTime? @db.Timestamptz(3)
+  rejectedAt  DateTime? @db.Timestamptz(3)
+  cancelledAt DateTime? @db.Timestamptz(3)
+
+  createdAt DateTime @default(now()) @db.Timestamptz(3)
+  updatedAt DateTime @updatedAt @db.Timestamptz(3)
+
+  @@index([paymentId, status])
+  @@index([status, createdAt])
+  @@index([requestedById])
+  @@index([approvedById])
+}
+
+// ==========================================
+// PAYMENT WEBHOOK PROTECTION
+// ==========================================
+
+enum PaymentWebhookStatus {
+  PENDING
+  PROCESSING
+  PROCESSED
+  FAILED
+  IGNORED
+}
+
+model PaymentWebhookEvent {
+  id String @id @default(uuid())
+
+  // Payment provider
+  provider PaymentProvider @default(STRIPE)
+
+  // External event identity
+  providerEventId String
+  eventType       String
+  apiVersion      String?
+
+  // Test and live environment
+  isLiveMode Boolean @default(false)
+
+  // Processing status
+  status PaymentWebhookStatus @default(PENDING)
+
+  // Related provider references
+  providerObjectId String?
+
+  // Verified event information
+  payload Json
+
+  // Processing and retry protection
+  attemptCount  Int       @default(0)
+  nextAttemptAt DateTime? @db.Timestamptz(3)
+  lockedUntil   DateTime? @db.Timestamptz(3)
+  lockToken     String?
+
+  // Error tracking
+  lastError String?
+
+  // Event lifecycle
+  providerCreatedAt DateTime? @db.Timestamptz(3)
+  receivedAt        DateTime  @default(now()) @db.Timestamptz(3)
+  processedAt       DateTime? @db.Timestamptz(3)
+  failedAt          DateTime? @db.Timestamptz(3)
+
+  createdAt DateTime @default(now()) @db.Timestamptz(3)
+  updatedAt DateTime @updatedAt @db.Timestamptz(3)
+
+  @@unique([provider, isLiveMode, providerEventId])
+  @@index([status, nextAttemptAt])
+  @@index([status, lockedUntil])
+  @@index([eventType])
+  @@index([providerObjectId])
+  @@index([receivedAt])
+}
+
+// ==========================================
+// MEMBERSHIP PLAN MANAGEMENT
+// ==========================================
+
+enum MembershipPlanType {
+  INDIVIDUAL
+  COUPLE
+  INSTRUCTOR
+  OTHER
+}
+
+enum MembershipBillingInterval {
+  WEEKLY
+  MONTHLY
+  QUARTERLY
+  YEARLY
+  ONE_TIME
+}
+
+model MembershipPlan {
+  id   String @id @default(uuid())
+  slug String @unique
+
+  // General information
+  name        String
+  description String?
+  type        MembershipPlanType @default(INDIVIDUAL)
+
+  // Pricing
+  priceCents      Int
+  currency        String                    @default("USD")
+  billingInterval MembershipBillingInterval @default(MONTHLY)
+
+  // Membership duration
+  commitmentMonths Int?
+  validityDays     Int?
+
+  // Group class benefits
+  unlimitedClasses Boolean @default(false)
+  classesPerPeriod Int?
+  classesPerWeek   Int?
+
+  // Private lesson benefits
+  privateLessonMinutesPerPeriod Int @default(0)
+
+  // Instructor studio benefits
+  studioMinutesPerWeek Int @default(0)
+
+  // Number of participants
+  maxMembers Int @default(1)
+
+  // Additional benefits
+  benefits String[]
+
+  // Renewal settings
+  autoRenewAvailable Boolean @default(true)
+
+  // Stripe test environment
+  stripeTestProductId String? @unique
+  stripeTestPriceId   String? @unique
+
+  // Stripe live environment
+  stripeLiveProductId String? @unique
+  stripeLivePriceId   String? @unique
+
+  // Public visibility
+  isActive  Boolean @default(true)
+  isPublic  Boolean @default(true)
+  featured  Boolean @default(false)
+  sortOrder Int     @default(0)
+
+  // Additional configuration
+  metadata Json?
+
+  createdAt DateTime @default(now()) @db.Timestamptz(3)
+  updatedAt DateTime @updatedAt @db.Timestamptz(3)
+
+  // Customer subscriptions
+  subscriptions MembershipSubscription[]
+
+  @@index([isActive, isPublic, sortOrder])
+  @@index([type])
+}
+
+// ==========================================
+// MEMBERSHIP SUBSCRIPTION MANAGEMENT
+// ==========================================
+
+enum MembershipSubscriptionStatus {
+  PENDING
+  TRIALING
+  ACTIVE
+  PAST_DUE
+  PAUSED
+  CANCELLED
+  EXPIRED
+  REQUIRES_REVIEW
+}
+
+model MembershipSubscription {
+  id        String @id @default(uuid())
+  reference String @unique @default(uuid())
+
+  // Customer account
+  userId String
+  user   User   @relation("CustomerMemberships", fields: [userId], references: [id], onDelete: Restrict)
+
+  // Membership plan
+  planId String
+  plan   MembershipPlan @relation(fields: [planId], references: [id], onDelete: Restrict)
+
+  // Subscription status
+  status MembershipSubscriptionStatus @default(PENDING)
+
+  // Payment configuration
+  paymentProvider PaymentProvider
+  autoRenew       Boolean         @default(false)
+  isLiveMode      Boolean         @default(false)
+
+  // Purchased plan snapshot
+  planName         String
+  priceCents       Int
+  currency         String                    @default("USD")
+  billingInterval  MembershipBillingInterval
+  benefitsSnapshot Json
+
+  // Subscription lifecycle
+  startsAt  DateTime? @db.Timestamptz(3)
+  expiresAt DateTime? @db.Timestamptz(3)
+
+  // Current billing period
+  currentPeriodStart DateTime? @db.Timestamptz(3)
+  currentPeriodEnd   DateTime? @db.Timestamptz(3)
+
+  // Renewal information
+  nextBillingAt    DateTime? @db.Timestamptz(3)
+  lastPaymentAt    DateTime? @db.Timestamptz(3)
+  gracePeriodEndAt DateTime? @db.Timestamptz(3)
+  commitmentEndsAt DateTime? @db.Timestamptz(3)
+
+  // Stripe references
+  stripeCustomerId     String?
+  stripeSubscriptionId String? @unique
+  stripePriceId        String?
+
+  // Cancellation settings
+  cancelAtPeriodEnd  Boolean   @default(false)
+  cancellationReason String?
+  cancelledAt        DateTime? @db.Timestamptz(3)
+
+  // Pause information
+  pausedAt DateTime? @db.Timestamptz(3)
+  resumeAt DateTime? @db.Timestamptz(3)
+
+  // Duplicate subscription protection
+  idempotencyKey String @unique
+
+  // Additional information
+  metadata Json?
+
+  createdAt DateTime @default(now()) @db.Timestamptz(3)
+  updatedAt DateTime @updatedAt @db.Timestamptz(3)
+
+  // Membership participants
+  participants MembershipParticipant[]
+
+  // Membership benefit allocations
+  entitlements MembershipEntitlement[]
+
+  // Membership billing history
+  billingRecords MembershipBilling[]
+
+  @@index([userId, status])
+  @@index([planId, status])
+  @@index([status, nextBillingAt])
+  @@index([status, expiresAt])
+  @@index([status, currentPeriodEnd])
+  @@index([stripeCustomerId])
+  @@index([isLiveMode, status])
+}
+
+// ==========================================
+// MEMBERSHIP PARTICIPANTS
+// ==========================================
+
+enum MembershipParticipantRole {
+  OWNER
+  PARTNER
+  MEMBER
+}
+
+enum MembershipParticipantStatus {
+  PENDING
+  ACTIVE
+  SUSPENDED
+  REMOVED
+}
+
+model MembershipParticipant {
+  id String @id @default(uuid())
+
+  // Parent membership
+  subscriptionId String
+  subscription   MembershipSubscription @relation(fields: [subscriptionId], references: [id], onDelete: Restrict)
+
+  // Participant account
+  userId String
+  user   User   @relation("MembershipParticipants", fields: [userId], references: [id], onDelete: Restrict)
+
+  // Participant configuration
+  role   MembershipParticipantRole   @default(MEMBER)
+  status MembershipParticipantStatus @default(PENDING)
+
+  // Membership access period
+  accessStartsAt DateTime? @db.Timestamptz(3)
+  accessEndsAt   DateTime? @db.Timestamptz(3)
+
+  // Participant lifecycle
+  invitedAt   DateTime? @db.Timestamptz(3)
+  acceptedAt  DateTime? @db.Timestamptz(3)
+  activatedAt DateTime? @db.Timestamptz(3)
+  suspendedAt DateTime? @db.Timestamptz(3)
+  removedAt   DateTime? @db.Timestamptz(3)
+
+  // Administrative information
+  notes String?
+
+  createdAt DateTime @default(now()) @db.Timestamptz(3)
+  updatedAt DateTime @updatedAt @db.Timestamptz(3)
+
+  usages MembershipUsage[]
+
+  // Individual membership benefits
+  entitlements MembershipEntitlement[]
+
+  @@unique([subscriptionId, userId])
+  @@index([userId, status])
+  @@index([subscriptionId, status])
+  @@index([status, accessEndsAt])
+}
+
+// ==========================================
+// MEMBERSHIP BENEFIT ENTITLEMENTS
+// ==========================================
+
+enum MembershipBenefitType {
+  GROUP_CLASS
+  PRIVATE_LESSON
+  STUDIO_ACCESS
+  EVENT_ACCESS
+  SOCIAL_ACCESS
+  OTHER
+}
+
+enum MembershipBenefitUnit {
+  CLASS
+  MINUTE
+  ENTRY
+  CREDIT
+}
+
+enum MembershipBenefitScope {
+  SHARED
+  INDIVIDUAL
+}
+
+enum MembershipEntitlementStatus {
+  PENDING
+  ACTIVE
+  EXHAUSTED
+  EXPIRED
+  CANCELLED
+}
+
+model MembershipEntitlement {
+  id String @id @default(uuid())
+
+  // Parent subscription
+  subscriptionId String
+  subscription   MembershipSubscription @relation(fields: [subscriptionId], references: [id], onDelete: Restrict)
+
+  // Optional individual participant
+  participantId String?
+  participant   MembershipParticipant? @relation(fields: [participantId], references: [id], onDelete: Restrict)
+
+  // Benefit information
+  name        String
+  description String?
+
+  type  MembershipBenefitType
+  unit  MembershipBenefitUnit
+  scope MembershipBenefitScope @default(INDIVIDUAL)
+
+  status MembershipEntitlementStatus @default(PENDING)
+
+  // Benefit allowance
+  isUnlimited    Boolean @default(false)
+  allocatedUnits Int?
+  reservedUnits  Int     @default(0)
+  consumedUnits  Int     @default(0)
+
+  // Benefit validity period
+  periodStart DateTime @db.Timestamptz(3)
+  periodEnd   DateTime @db.Timestamptz(3)
+
+  // Duplicate allocation protection
+  allocationKey String @unique
+
+  // Benefit restrictions
+  restrictions Json?
+
+  // Additional information
+  metadata Json?
+
+  createdAt DateTime @default(now()) @db.Timestamptz(3)
+  updatedAt DateTime @updatedAt @db.Timestamptz(3)
+
+  usages                    MembershipUsage[]
+  privateLessonReservations PrivateLessonReservation[]
+
+  @@index([subscriptionId, status])
+  @@index([participantId, status])
+  @@index([type, status])
+  @@index([status, periodEnd])
+  @@index([subscriptionId, type, periodStart])
+}
+
+// ==========================================
+// MEMBERSHIP BENEFIT USAGE TRACKING
+// ==========================================
+
+enum MembershipUsageAction {
+  RESERVE
+  CONSUME
+  RELEASE
+  RESTORE
+  ADJUSTMENT
+}
+
+enum MembershipUsageSource {
+  WEEKLY_CLASS
+  DANCE_CLASS
+  PRIVATE_LESSON
+  STUDIO_RENTAL
+  EVENT
+  SOCIAL
+  ADMINISTRATIVE
+  OTHER
+}
+
+model MembershipUsage {
+  id String @id @default(uuid())
+
+  // Membership entitlement
+  entitlementId String
+  entitlement   MembershipEntitlement @relation(fields: [entitlementId], references: [id], onDelete: Restrict)
+
+  // Participant using the benefit
+  participantId String
+  participant   MembershipParticipant @relation(fields: [participantId], references: [id], onDelete: Restrict)
+
+  // Usage information
+  action MembershipUsageAction
+  source MembershipUsageSource
+
+  // Related service
+  sourceId String?
+
+  // Number of units affected
+  units Int
+
+  // Changes to entitlement balances
+  allocatedUnitsDelta Int @default(0)
+  reservedUnitsDelta  Int @default(0)
+  consumedUnitsDelta  Int @default(0)
+
+  // Related weekly class booking
+  weeklyClassBookingId String?
+  weeklyClassBooking   WeeklyClassBooking? @relation(fields: [weeklyClassBookingId], references: [id], onDelete: Restrict)
+
+  // Related checkout item
+  orderItemId String?
+  orderItem   OrderItem? @relation(fields: [orderItemId], references: [id], onDelete: Restrict)
+
+  // Duplicate usage protection
+  idempotencyKey String @unique
+
+  // Administrative information
+  recordedById String?
+  recordedBy   User?   @relation("MembershipUsageRecordedBy", fields: [recordedById], references: [id], onDelete: Restrict)
+
+  reason   String?
+  notes    String?
+  metadata Json?
+
+  // Usage dates
+  serviceAt DateTime? @db.Timestamptz(3)
+  createdAt DateTime  @default(now()) @db.Timestamptz(3)
+
+  @@index([entitlementId, createdAt])
+  @@index([participantId, createdAt])
+  @@index([source, sourceId])
+  @@index([weeklyClassBookingId])
+  @@index([orderItemId])
+  @@index([recordedById])
+}
+
+// ==========================================
+// MEMBERSHIP BILLING MANAGEMENT
+// ==========================================
+
+enum MembershipBillingType {
+  INITIAL_PURCHASE
+  RENEWAL
+  MANUAL_RENEWAL
+  PLAN_CHANGE
+  ADJUSTMENT
+}
+
+enum MembershipBillingStatus {
+  PENDING
+  PROCESSING
+  PAID
+  FAILED
+  OVERDUE
+  CANCELLED
+  PARTIALLY_REFUNDED
+  REFUNDED
+  REQUIRES_REVIEW
+}
+
+model MembershipBilling {
+  id        String @id @default(uuid())
+  reference String @unique @default(uuid())
+
+  // Membership subscription
+  subscriptionId String
+  subscription   MembershipSubscription @relation(fields: [subscriptionId], references: [id], onDelete: Restrict)
+
+  // Centralized checkout item
+  orderItemId String?    @unique
+  orderItem   OrderItem? @relation(fields: [orderItemId], references: [id], onDelete: Restrict)
+
+  // Billing information
+  type   MembershipBillingType
+  status MembershipBillingStatus @default(PENDING)
+
+  // Financial information
+  currency      String @default("USD")
+  subtotalCents Int
+  discountCents Int    @default(0)
+  taxCents      Int    @default(0)
+  totalCents    Int
+  paidCents     Int    @default(0)
+  refundedCents Int    @default(0)
+
+  // Membership coverage period
+  periodStart DateTime @db.Timestamptz(3)
+  periodEnd   DateTime @db.Timestamptz(3)
+
+  // Payment provider
+  provider   PaymentProvider
+  isLiveMode Boolean         @default(false)
+
+  // Stripe invoice references
+  stripeInvoiceId String? @unique
+
+  // Duplicate billing protection
+  idempotencyKey String @unique
+
+  // Billing lifecycle
+  dueAt       DateTime? @db.Timestamptz(3)
+  paidAt      DateTime? @db.Timestamptz(3)
+  failedAt    DateTime? @db.Timestamptz(3)
+  cancelledAt DateTime? @db.Timestamptz(3)
+
+  // Failure information
+  failureCode    String?
+  failureMessage String?
+
+  // Additional information
+  notes    String?
+  metadata Json?
+
+  createdAt DateTime @default(now()) @db.Timestamptz(3)
+  updatedAt DateTime @updatedAt @db.Timestamptz(3)
+
+  @@index([subscriptionId, status])
+  @@index([subscriptionId, periodStart])
+  @@index([status, dueAt])
+  @@index([provider, status])
+  @@index([createdAt])
+}
+
+// ==========================================
+// PRIVATE LESSON PACKAGE MANAGEMENT
+// ==========================================
+
+enum PrivateLessonPackageType {
+  INDIVIDUAL
+  COUPLE
+  SMALL_GROUP
+  CUSTOM
+}
+
+model PrivateLessonPackage {
+  id   String @id @default(uuid())
+  slug String @unique
+
+  // Package information
+  name        String
+  description String?
+  type        PrivateLessonPackageType @default(INDIVIDUAL)
+
+  // Pricing
+  priceCents Int
+  currency   String @default("USD")
+
+  // Lesson configuration
+  sessionDurationMinutes Int @default(60)
+  includedSessions       Int @default(1)
+  totalMinutes           Int
+
+  // Participant configuration
+  minParticipants Int @default(1)
+  maxParticipants Int @default(1)
+
+  // Package validity
+  validityDays    Int?
+  sessionsPerWeek Int?
+
+  // Instructor configuration
+  instructorSelectionAllowed Boolean @default(true)
+  requiresAssistant          Boolean @default(false)
+
+  // Additional benefits
+  benefits String[]
+
+  // Booking configuration
+  requiresApproval        Boolean @default(true)
+  minimumNoticeHours      Int     @default(24)
+  cancellationNoticeHours Int     @default(24)
+
+  // Public visibility
+  isActive  Boolean @default(true)
+  isPublic  Boolean @default(true)
+  featured  Boolean @default(false)
+  sortOrder Int     @default(0)
+
+  // Additional configuration
+  metadata Json?
+
+  createdAt DateTime                @default(now()) @db.Timestamptz(3)
+  updatedAt DateTime                @updatedAt @db.Timestamptz(3)
+  purchases PrivateLessonPurchase[]
+
+  @@index([isActive, isPublic, sortOrder])
+  @@index([type])
+}
+
+// ==========================================
+// PRIVATE LESSON PACKAGE PURCHASES
+// ==========================================
+
+enum PrivateLessonPurchaseStatus {
+  PENDING
+  ACTIVE
+  EXHAUSTED
+  EXPIRED
+  CANCELLED
+  REFUNDED
+  REQUIRES_REVIEW
+}
+
+model PrivateLessonPurchase {
+  id        String @id @default(uuid())
+  reference String @unique @default(uuid())
+
+  // Customer
+  userId String
+  user   User   @relation("CustomerPrivateLessonPurchases", fields: [userId], references: [id], onDelete: Restrict)
+
+  // Purchased package
+  packageId String
+  package   PrivateLessonPackage @relation(fields: [packageId], references: [id], onDelete: Restrict)
+
+  // Centralized checkout
+  orderItemId String    @unique
+  orderItem   OrderItem @relation(fields: [orderItemId], references: [id], onDelete: Restrict)
+
+  // Purchase status
+  status PrivateLessonPurchaseStatus @default(PENDING)
+
+  // Package snapshot
+  packageName String
+  packageType PrivateLessonPackageType
+
+  priceCents Int
+  currency   String @default("USD")
+
+  // Lesson allowance
+  sessionDurationMinutes Int
+  includedSessions       Int
+  totalMinutes           Int
+
+  reservedMinutes Int @default(0)
+  consumedMinutes Int @default(0)
+
+  // Participant configuration
+  minParticipants Int @default(1)
+  maxParticipants Int @default(1)
+
+  // Package restrictions snapshot
+  packageSnapshot Json
+
+  // Preferred instructor
+  preferredInstructorId String?
+  preferredInstructor   User?   @relation("PreferredPrivateLessonInstructor", fields: [preferredInstructorId], references: [id], onDelete: SetNull)
+
+  // Purchase lifecycle
+  purchasedAt DateTime? @db.Timestamptz(3)
+  activatedAt DateTime? @db.Timestamptz(3)
+  expiresAt   DateTime? @db.Timestamptz(3)
+  exhaustedAt DateTime? @db.Timestamptz(3)
+  cancelledAt DateTime? @db.Timestamptz(3)
+  refundedAt  DateTime? @db.Timestamptz(3)
+
+  // Duplicate purchase protection
+  idempotencyKey String @unique
+
+  // Additional information
+  notes    String?
+  metadata Json?
+
+  createdAt DateTime @default(now()) @db.Timestamptz(3)
+  updatedAt DateTime @updatedAt @db.Timestamptz(3)
+
+  reservations PrivateLessonReservation[]
+
+  @@index([userId, status])
+  @@index([packageId, status])
+  @@index([preferredInstructorId, status])
+  @@index([status, expiresAt])
+  @@index([createdAt])
+}
+
+// ==========================================
+// INSTRUCTOR AVAILABILITY
+// ==========================================
+
+model InstructorAvailability {
+  id String @id @default(uuid())
+
+  // Instructor
+  instructorId String
+  instructor   User   @relation("InstructorAvailability", fields: [instructorId], references: [id], onDelete: Restrict)
+
+  // Optional preferred studio room
+  roomId String?
+  room   StudioRoom? @relation(fields: [roomId], references: [id], onDelete: Restrict)
+
+  // Recurring weekly availability
+  // Sunday = 0, Saturday = 6
+  dayOfWeek Int
+
+  // Minutes from midnight
+  startTimeMinutes Int
+  endTimeMinutes   Int
+
+  timezone String @default("America/Los_Angeles")
+
+  // Available services
+  allowsPrivateLessons Boolean @default(true)
+  allowsGroupClasses   Boolean @default(false)
+
+  // Booking configuration
+  minimumNoticeHours Int @default(24)
+  bufferMinutes      Int @default(15)
+
+  // Optional validity dates
+  effectiveFrom  DateTime? @db.Date
+  effectiveUntil DateTime? @db.Date
+
+  // Availability status
+  isActive Boolean @default(true)
+
+  notes String?
+
+  createdAt DateTime @default(now()) @db.Timestamptz(3)
+  updatedAt DateTime @updatedAt @db.Timestamptz(3)
+
+  @@index([instructorId, dayOfWeek, isActive])
+  @@index([roomId, dayOfWeek, isActive])
+  @@index([effectiveFrom, effectiveUntil])
+}
+
+// ==========================================
+// INSTRUCTOR AVAILABILITY EXCEPTIONS
+// ==========================================
+
+enum InstructorAvailabilityExceptionType {
+  UNAVAILABLE
+  ADDITIONAL_AVAILABILITY
+}
+
+model InstructorAvailabilityException {
+  id String @id @default(uuid())
+
+  // Instructor
+  instructorId String
+  instructor   User   @relation("InstructorAvailabilityExceptions", fields: [instructorId], references: [id], onDelete: Restrict)
+
+  // Optional room for additional availability
+  roomId String?
+  room   StudioRoom? @relation(fields: [roomId], references: [id], onDelete: Restrict)
+
+  // Exception configuration
+  type InstructorAvailabilityExceptionType
+
+  title  String?
+  reason String?
+
+  // Exception period
+  startsAt DateTime @db.Timestamptz(3)
+  endsAt   DateTime @db.Timestamptz(3)
+
+  timezone String @default("America/Los_Angeles")
+
+  isAllDay Boolean @default(false)
+
+  // Available services
+  allowsPrivateLessons Boolean @default(true)
+  allowsGroupClasses   Boolean @default(false)
+
+  // Status
+  isActive Boolean @default(true)
+
+  // Administrative tracking
+  createdById String?
+  createdBy   User?   @relation("CreatedInstructorAvailabilityExceptions", fields: [createdById], references: [id], onDelete: SetNull)
+
+  cancelledById String?
+  cancelledBy   User?   @relation("CancelledInstructorAvailabilityExceptions", fields: [cancelledById], references: [id], onDelete: SetNull)
+
+  cancelledAt DateTime? @db.Timestamptz(3)
+
+  notes String?
+
+  createdAt DateTime @default(now()) @db.Timestamptz(3)
+  updatedAt DateTime @updatedAt @db.Timestamptz(3)
+
+  @@index([instructorId, isActive, startsAt, endsAt])
+  @@index([roomId, startsAt, endsAt])
+  @@index([type, isActive])
+  @@index([createdById])
+  @@index([cancelledById])
+}
+
+// ==========================================
+// PRIVATE LESSON RESERVATIONS
+// ==========================================
+
+enum PrivateLessonReservationStatus {
+  PENDING
+  PENDING_APPROVAL
+  APPROVED
+  CONFIRMED
+  IN_PROGRESS
+  COMPLETED
+  CANCELLED
+  REJECTED
+  EXPIRED
+  NO_SHOW
+  REQUIRES_REVIEW
+}
+
+enum PrivateLessonFundingType {
+  DIRECT_PAYMENT
+  PURCHASED_PACKAGE
+  MEMBERSHIP_BENEFIT
+  COMPLIMENTARY
+}
+
+model PrivateLessonReservation {
+  id        String @id @default(uuid())
+  reference String @unique @default(uuid())
+
+  // Customer
+  customerId String
+  customer   User   @relation("CustomerPrivateLessonReservations", fields: [customerId], references: [id], onDelete: Restrict)
+
+  // Primary instructor
+  instructorId String
+  instructor   User   @relation("InstructorPrivateLessonReservations", fields: [instructorId], references: [id], onDelete: Restrict)
+
+  // Optional assistant instructor
+  assistantId String?
+  assistant   User?   @relation("AssistantPrivateLessonReservations", fields: [assistantId], references: [id], onDelete: Restrict)
+
+  // Studio room
+  roomId String
+  room   StudioRoom @relation(fields: [roomId], references: [id], onDelete: Restrict)
+
+  // Purchased lesson package
+  purchaseId String?
+  purchase   PrivateLessonPurchase? @relation(fields: [purchaseId], references: [id], onDelete: Restrict)
+
+  // Membership benefit
+  membershipEntitlementId String?
+  membershipEntitlement   MembershipEntitlement? @relation(fields: [membershipEntitlementId], references: [id], onDelete: Restrict)
+
+  // Direct checkout
+  orderItemId String?    @unique
+  orderItem   OrderItem? @relation(fields: [orderItemId], references: [id], onDelete: Restrict)
+
+  // Reservation information
+  title       String
+  description String?
+  danceStyle  String?
+  level       String?
+
+  status PrivateLessonReservationStatus @default(PENDING)
+
+  fundingType PrivateLessonFundingType
+
+  // Scheduling
+  startsAt DateTime @db.Timestamptz(3)
+  endsAt   DateTime @db.Timestamptz(3)
+
+  timezone String @default("America/Los_Angeles")
+
+  durationMinutes Int
+  bufferMinutes   Int @default(15)
+
+  participantCount Int @default(1)
+
+  // Financial information
+  priceCents Int    @default(0)
+  currency   String @default("USD")
+
+  // Temporary reservation hold
+  holdExpiresAt DateTime? @db.Timestamptz(3)
+
+  // Approval tracking
+  requiresApproval Boolean @default(true)
+
+  approvedById String?
+  approvedBy   User?   @relation("ApprovedPrivateLessonReservations", fields: [approvedById], references: [id], onDelete: SetNull)
+
+  approvedAt  DateTime? @db.Timestamptz(3)
+  confirmedAt DateTime? @db.Timestamptz(3)
+  startedAt   DateTime? @db.Timestamptz(3)
+  completedAt DateTime? @db.Timestamptz(3)
+  rejectedAt  DateTime? @db.Timestamptz(3)
+  noShowAt    DateTime? @db.Timestamptz(3)
+
+  // Cancellation tracking
+  cancelledById String?
+  cancelledBy   User?   @relation("CancelledPrivateLessonReservations", fields: [cancelledById], references: [id], onDelete: SetNull)
+
+  cancelledAt        DateTime? @db.Timestamptz(3)
+  cancellationReason String?
+
+  // Duplicate reservation protection
+  idempotencyKey String @unique
+
+  // Additional information
+  customerNotes   String?
+  instructorNotes String?
+  internalNotes   String?
+  metadata        Json?
+
+  createdAt DateTime @default(now()) @db.Timestamptz(3)
+  updatedAt DateTime @updatedAt @db.Timestamptz(3)
+
+  participants PrivateLessonParticipant[]
+
+  @@index([customerId, status])
+  @@index([instructorId, startsAt, endsAt])
+  @@index([assistantId, startsAt, endsAt])
+  @@index([roomId, startsAt, endsAt])
+  @@index([purchaseId, status])
+  @@index([membershipEntitlementId, status])
+  @@index([status, holdExpiresAt])
+  @@index([status, startsAt])
+}
+
+// ==========================================
+// PRIVATE LESSON PARTICIPANTS
+// ==========================================
+
+enum PrivateLessonParticipantRole {
+  PRIMARY
+  PARTNER
+  PARTICIPANT
+}
+
+enum PrivateLessonParticipantStatus {
+  PENDING
+  CONFIRMED
+  ATTENDED
+  ABSENT
+  NO_SHOW
+  CANCELLED
+}
+
+model PrivateLessonParticipant {
+  id String @id @default(uuid())
+
+  // Private lesson reservation
+  reservationId String
+  reservation   PrivateLessonReservation @relation(fields: [reservationId], references: [id], onDelete: Restrict)
+
+  // Optional registered customer
+  userId String?
+  user   User?   @relation("PrivateLessonParticipants", fields: [userId], references: [id], onDelete: Restrict)
+
+  // Participant information
+  firstName String
+  lastName  String
+  email     String?
+  phone     String?
+
+  role PrivateLessonParticipantRole @default(PARTICIPANT)
+
+  status PrivateLessonParticipantStatus @default(PENDING)
+
+  // Optional dance experience
+  experienceLevel String?
+  danceRole       String?
+
+  // Attendance tracking
+  attendanceMarkedAt DateTime? @db.Timestamptz(3)
+
+  attendanceMarkedById String?
+  attendanceMarkedBy   User?   @relation("PrivateLessonParticipantAttendance", fields: [attendanceMarkedById], references: [id], onDelete: SetNull)
+
+  // Participant lifecycle
+  confirmedAt DateTime? @db.Timestamptz(3)
+  attendedAt  DateTime? @db.Timestamptz(3)
+  cancelledAt DateTime? @db.Timestamptz(3)
+
+  notes String?
+
+  createdAt DateTime @default(now()) @db.Timestamptz(3)
+  updatedAt DateTime @updatedAt @db.Timestamptz(3)
+
+  @@unique([reservationId, userId])
+  @@index([reservationId, status])
+  @@index([userId, status])
+  @@index([attendanceMarkedById])
+}
+

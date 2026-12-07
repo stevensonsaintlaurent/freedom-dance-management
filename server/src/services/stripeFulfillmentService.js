@@ -7,8 +7,8 @@ import {
   fulfillPaidOrder,
 } from "./orderFulfillmentService.js";
 
-export const fulfillStripePayment = async (session) => {
-  if (session.livemode !== false) {
+export async function fulfillStripePayment(session) {
+  if (!session || session.livemode !== false) {
     throw new Error("Live Stripe payments are disabled.");
   }
 
@@ -25,9 +25,8 @@ export const fulfillStripePayment = async (session) => {
       }
 
       const order = await tx.order.findUniqueOrThrow({
-        where: {
-          id: payment.orderId,
-        },
+        where: { id: payment.orderId },
+
         include: {
           items: {
             include: {
@@ -41,11 +40,24 @@ export const fulfillStripePayment = async (session) => {
 
       const paymentIntentId = verifyPaidSession(session, order, payment);
 
-      // Prevent duplicate fulfillment.
+      if (
+        order.payments.length !== 1 ||
+        payment.refundedCents !== 0 ||
+        order.refundedCents !== 0 ||
+        !order.items.length ||
+        order.items.reduce((sum, item) => sum + item.totalCents, 0) !==
+          order.totalCents
+      ) {
+        throw new Error("Payment requires reconciliation.");
+      }
+
       if (payment.status === "SUCCEEDED") {
         if (
           payment.stripePaymentIntentId !== paymentIntentId ||
-          order.paymentStatus !== "PAID"
+          order.status !== "COMPLETED" ||
+          order.paymentStatus !== "PAID" ||
+          order.paidCents !== order.totalCents ||
+          order.items.some((item) => item.status !== "FULFILLED")
         ) {
           throw new Error("Payment requires reconciliation.");
         }
@@ -61,9 +73,9 @@ export const fulfillStripePayment = async (session) => {
         order.status !== "PENDING" ||
         order.paymentStatus !== "UNPAID" ||
         order.paidCents !== 0 ||
-        order.refundedCents !== 0 ||
         payment.status !== "PENDING" ||
-        payment.isLiveMode !== false
+        payment.isLiveMode !== false ||
+        payment.paidAt
       ) {
         throw new Error("Order requires payment review.");
       }
@@ -73,12 +85,15 @@ export const fulfillStripePayment = async (session) => {
       const paidAt = new Date();
 
       const updatedPayment = await tx.payment.update({
-        where: {
-          id: payment.id,
-        },
+        where: { id: payment.id },
+
         data: {
           status: "SUCCEEDED",
           stripePaymentIntentId: paymentIntentId,
+
+          stripeCustomerId:
+            typeof session.customer === "string" ? session.customer : null,
+
           paidAt,
         },
       });
@@ -97,4 +112,4 @@ export const fulfillStripePayment = async (session) => {
       timeout: 60000,
     },
   );
-};
+}

@@ -40,6 +40,21 @@ export const prepareStripeSession = async (orderId, userId) => {
         throw new Error("Order is not eligible for online payment.");
       }
 
+      if (
+        order.payments.length > 1 ||
+        order.payments.some(
+          (payment) =>
+            payment.provider !== "STRIPE" ||
+            payment.status !== "PENDING" ||
+            payment.isLiveMode !== false ||
+            payment.refundedCents !== 0 ||
+            payment.paidAt ||
+            payment.idempotencyKey !== `fds-stripe-${order.id}`,
+        )
+      ) {
+        throw new Error("Existing payments require reconciliation.");
+      }
+
       const idempotencyKey = `fds-stripe-${order.id}`;
 
       const payment = await tx.payment.upsert({
