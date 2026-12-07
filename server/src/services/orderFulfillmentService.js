@@ -1,24 +1,26 @@
+import { validateMembershipFulfillment, activateMembership } from "./membershipActivationService.js";
 import { CheckoutError } from "./checkoutPricingService.js";
-
 import { ensureSessionAvailable } from "./weeklyBookingService.js";
-
 import { createBookingNotifications } from "./notificationService.js";
-
-// ==========================================
-// VALIDATE ORDER FULFILLMENT
-// ==========================================
 
 export const validateOrderFulfillment = async (tx, order) => {
   if (!order.items?.length) {
-    throw new CheckoutError("The order has no items.", 409, "EMPTY_ORDER");
+    throw new CheckoutError(
+      "The order has no items.",
+      409,
+      "EMPTY_ORDER"
+    );
   }
 
   for (const item of order.items) {
+    if(item.type === "MEMBERSHIP" && item.status === "RESERVED") {
+      await validateMembershipFulfillment(tx,order,item); continue;
+    }
     if (item.type !== "WEEKLY_CLASS") {
       throw new CheckoutError(
-        "This product requires a different fulfillment process.",
+        "Unsupported fulfillment type.",
         409,
-        "UNSUPPORTED_FULFILLMENT",
+        "UNSUPPORTED_FULFILLMENT"
       );
     }
 
@@ -26,7 +28,7 @@ export const validateOrderFulfillment = async (tx, order) => {
       throw new CheckoutError(
         "An order item is no longer reserved.",
         409,
-        "ITEM_NOT_RESERVED",
+        "ITEM_NOT_RESERVED"
       );
     }
 
@@ -36,39 +38,37 @@ export const validateOrderFulfillment = async (tx, order) => {
       throw new CheckoutError(
         "The linked reservation cannot be fulfilled.",
         409,
-        "INVALID_RESERVATION",
+        "INVALID_RESERVATION"
       );
     }
 
-    try {
-      await ensureSessionAvailable(
-        tx,
-        booking.weeklyClassId,
-        booking.classDate,
-      );
-    } catch {
+    await ensureSessionAvailable(
+      tx,
+      booking.weeklyClassId,
+      booking.classDate
+    ).catch((error) => {
+      if (error.code) throw error;
+
       throw new CheckoutError(
         "A reserved class is no longer available.",
         409,
-        "RESERVATION_UNAVAILABLE",
+        "RESERVATION_UNAVAILABLE"
       );
-    }
+    });
   }
 };
 
-// ==========================================
-// FULFILL PAID ORDER
-// ==========================================
-
 export const fulfillPaidOrder = async (tx, order, paidAt) => {
   for (const item of order.items) {
+    if(item.type === "MEMBERSHIP") {
+      await activateMembership(tx,order,item,paidAt);
+      await tx.orderItem.update({where:{id:item.id},data:{status:"FULFILLED",fulfilledAt:paidAt}});
+      continue;
+    }
     const booking = item.weeklyClassBooking;
 
     await tx.weeklyClassBooking.update({
-      where: {
-        id: booking.id,
-      },
-
+      where: { id: booking.id },
       data: {
         status: "CONFIRMED",
         paidAt,
@@ -76,10 +76,7 @@ export const fulfillPaidOrder = async (tx, order, paidAt) => {
     });
 
     await tx.orderItem.update({
-      where: {
-        id: item.id,
-      },
-
+      where: { id: item.id },
       data: {
         status: "FULFILLED",
         fulfilledAt: paidAt,
@@ -90,9 +87,7 @@ export const fulfillPaidOrder = async (tx, order, paidAt) => {
   }
 
   return tx.order.update({
-    where: {
-      id: order.id,
-    },
+    where: { id: order.id },
 
     data: {
       status: "COMPLETED",

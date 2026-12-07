@@ -1,0 +1,14 @@
+import assert from 'node:assert/strict';
+import {checkoutParameters,verifyPaidSession} from '../services/stripeCheckoutContract.js';
+const order={id:'order1',reference:'FDS-1',paymentMethod:'ONLINE',status:'PENDING',paymentStatus:'UNPAID',paidCents:0,refundedCents:0,currency:'USD',totalCents:1500};
+const payment={provider:'STRIPE',orderId:order.id,stripeCheckoutSessionId:'cs_test_1',currency:'USD',amountCents:1500,isLiveMode:false};
+const session={id:'cs_test_1',metadata:{orderId:order.id},client_reference_id:order.id,mode:'payment',status:'complete',payment_status:'paid',currency:'usd',amount_total:1500,livemode:false,payment_intent:'pi_1'};
+let count=0;
+const test=(name,fn)=>{fn();count++;console.log('PASS: '+name)};
+test('server price',()=>assert.equal(checkoutParameters(order,'https://example.invalid').line_items[0].price_data.unit_amount,1500));
+test('one-time payment',()=>assert.equal(checkoutParameters(order,'https://example.invalid').mode,'payment'));
+for(const [k,v] of Object.entries({paymentMethod:'PAY_AT_STUDIO',status:'CANCELLED',paymentStatus:'PAID',paidCents:1,refundedCents:1,currency:'EUR',totalCents:0})) test('reject order '+k,()=>assert.throws(()=>checkoutParameters({...order,[k]:v},'https://example.invalid')));
+test('reject insecure origin',()=>assert.throws(()=>checkoutParameters(order,'http://example.invalid')));
+test('matching payment',()=>assert.equal(verifyPaidSession(session,order,payment),'pi_1'));
+for(const [k,v] of Object.entries({id:'cs_other',metadata:{orderId:'other'},client_reference_id:'other',mode:'subscription',status:'open',payment_status:'unpaid',currency:'eur',amount_total:1,livemode:true,payment_intent:null})) test('reject session '+k,()=>assert.throws(()=>verifyPaidSession({...session,[k]:v},order,payment)));
+console.log(`${count}/${count} contract tests passed`);
