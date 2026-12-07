@@ -32,6 +32,8 @@ import orderRoutes from "./routes/orderRoutes.js";
 import paymentRoutes from "./routes/paymentRoutes.js";
 import membershipPlanRoutes from "./routes/membershipPlanRoutes.js";
 import membershipRoutes from "./routes/membershipRoutes.js";
+import stripeWebhookRoutes from "./routes/stripeWebhookRoutes.js";
+import stripeCheckoutRoutes from "./routes/stripeCheckoutRoutes.js";
 // ==========================================
 // MIDDLEWARE
 // ==========================================
@@ -138,6 +140,8 @@ app.use("/api/customer", customerRoutes);
 app.use("/api/payments", paymentRoutes);
 app.use("/api/membership-plans", membershipPlanRoutes);
 app.use("/api/memberships", membershipRoutes);
+app.use("/api/payments/stripe/webhook", stripeWebhookRoutes);
+app.use("/api/payments/stripe", stripeCheckoutRoutes);
 
 // ==========================================
 // EVENT MANAGEMENT

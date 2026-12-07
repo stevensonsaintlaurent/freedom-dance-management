@@ -1,4 +1,39 @@
-import api from './api';
-export const quoteCart = async items => (await api.post('/checkout/quote',{items})).data.quote;
-export const createOrder = async payload => (await api.post('/checkout',payload)).data.order;
-export const errorMessage = e => e.response?.data?.message || e.message || 'Request failed. Please retry.';
+import api from "./axios";
+
+export async function quoteCart(items) {
+  const { data } = await api.post("/checkout/quote", { items });
+
+  return data.quote;
+}
+
+export async function createOrder(payload) {
+  const { data } = await api.post("/checkout", payload);
+
+  return data.order;
+}
+
+export async function startStripeCheckout(orderId) {
+  const { data } = await api.post("/payments/stripe/session", { orderId });
+
+  const url = new URL(data.checkoutUrl);
+
+  if (url.protocol !== "https:" || url.hostname !== "checkout.stripe.com") {
+    throw new Error("Invalid payment URL.");
+  }
+
+  return data;
+}
+
+export async function verifyStripePayment(sessionId) {
+  const { data } = await api.post("/payments/stripe/verify", { sessionId });
+
+  return data;
+}
+
+export function errorMessage(error) {
+  return (
+    error.response?.data?.message ||
+    error.message ||
+    "Something went wrong. Please try again."
+  );
+}

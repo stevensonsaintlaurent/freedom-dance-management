@@ -1,7 +1,13 @@
 import { createHash, randomUUID } from "node:crypto";
 
-import { validateMembershipPurchase, reserveMembership } from "./membershipPurchaseService.js";
-import { validateOrderFulfillment, fulfillPaidOrder } from "./orderFulfillmentService.js";
+import {
+  validateMembershipPurchase,
+  reserveMembership,
+} from "./membershipPurchaseService.js";
+import {
+  validateOrderFulfillment,
+  fulfillPaidOrder,
+} from "./orderFulfillmentService.js";
 import prisma from "../lib/prisma.js";
 
 import {
@@ -16,6 +22,7 @@ import { createBookingNotifications } from "./notificationService.js";
 import { createCheckoutSchema } from "../validators/checkoutValidator.js";
 
 import { localToUtc } from "../utils/rentalDateTime.js";
+import environment from "../config/env.js";
 
 // ==========================================
 // CONFIGURATION
@@ -278,17 +285,40 @@ export const createCheckoutOrder = async (input, userId = null) => {
 
   // Online payments are not implemented yet.
 
-  if (request.paymentMethod !== "PAY_AT_STUDIO") {
-    throw new CheckoutError(
-      "Online payments are not available yet.",
-      503,
-      "ONLINE_PAYMENT_DISABLED",
-    );
+  if (request.paymentMethod === "ONLINE") {
+    if (!userId) {
+      throw new CheckoutError("Sign in to pay online.", 401, "AUTH_REQUIRED");
+    }
+
+    if (
+      environment.isTest ||
+      !environment.stripeEnabled ||
+      !environment.paymentsEnabled ||
+      !process.env.STRIPE_SECRET_KEY?.startsWith("sk_test_")
+    ) {
+      throw new CheckoutError(
+        "Online payments are currently unavailable.",
+        503,
+        "ONLINE_PAYMENT_DISABLED",
+      );
+    }
   }
 
-  const hasMembership = request.items.some(item=>item.type === "MEMBERSHIP");
-  if (hasMembership && !userId) throw new CheckoutError("Sign in to purchase a membership",401,"AUTH_REQUIRED");
-  if (hasMembership && request.items.length !== 1) throw new CheckoutError("Purchase memberships separately",409,"SEPARATE_MEMBERSHIP_CHECKOUT");
+  const hasMembership = request.items.some(
+    (item) => item.type === "MEMBERSHIP",
+  );
+  if (hasMembership && !userId)
+    throw new CheckoutError(
+      "Sign in to purchase a membership",
+      401,
+      "AUTH_REQUIRED",
+    );
+  if (hasMembership && request.items.length !== 1)
+    throw new CheckoutError(
+      "Purchase memberships separately",
+      409,
+      "SEPARATE_MEMBERSHIP_CHECKOUT",
+    );
 
   // Marketing consent requires versioned
   // consent collection before activation.
@@ -301,7 +331,11 @@ export const createCheckoutOrder = async (input, userId = null) => {
     );
   }
 
-  const requestHash = userId ? createHash("sha256").update(`${userId}:${createRequestHash(request)}`).digest("hex") : createRequestHash(request);
+  const requestHash = userId
+    ? createHash("sha256")
+        .update(`${userId}:${createRequestHash(request)}`)
+        .digest("hex")
+    : createRequestHash(request);
 
   try {
     return await prisma.$transaction(
@@ -327,8 +361,16 @@ export const createCheckoutOrder = async (input, userId = null) => {
         // ----------------------------------
 
         if (userId) {
-          const user=await tx.user.findUnique({where:{id:userId}});
-          if(!user?.isActive || user.email.toLowerCase()!==request.customer.email) throw new CheckoutError("Use your account email",403,"ACCOUNT_MISMATCH");
+          const user = await tx.user.findUnique({ where: { id: userId } });
+          if (
+            !user?.isActive ||
+            user.email.toLowerCase() !== request.customer.email
+          )
+            throw new CheckoutError(
+              "Use your account email",
+              403,
+              "ACCOUNT_MISMATCH",
+            );
         }
         const quote = await calculateCheckoutQuote(request.items, tx);
 
@@ -339,9 +381,10 @@ export const createCheckoutOrder = async (input, userId = null) => {
         const validatedItems = [];
 
         for (const item of quote.items) {
-          if(item.type === "MEMBERSHIP") {
-            await validateMembershipPurchase(tx,userId,item);
-            validatedItems.push({item}); continue;
+          if (item.type === "MEMBERSHIP") {
+            await validateMembershipPurchase(tx, userId, item);
+            validatedItems.push({ item });
+            continue;
           }
           const startsAt = await verifyClassReservation(
             tx,
@@ -376,7 +419,7 @@ export const createCheckoutOrder = async (input, userId = null) => {
 
             paymentStatus: "UNPAID",
 
-            paymentMethod: "PAY_AT_STUDIO",
+            paymentMethod: request.paymentMethod,
 
             currency: quote.currency,
 
@@ -406,7 +449,8 @@ export const createCheckoutOrder = async (input, userId = null) => {
         // ----------------------------------
 
         for (const { item, startsAt } of validatedItems) {
-          if(item.type === "MEMBERSHIP") await reserveMembership(tx,order,item);
+          if (item.type === "MEMBERSHIP")
+            await reserveMembership(tx, order, item);
           else await createWeeklyClassItem(tx, order, item, request, startsAt);
         }
 
@@ -422,10 +466,10 @@ export const createCheckoutOrder = async (input, userId = null) => {
           include: ORDER_INCLUDE,
         });
 
-        if(created.totalCents === 0) {
-          await validateOrderFulfillment(tx,created);
-          const completed=await fulfillPaidOrder(tx,created,new Date());
-          return {order:completed,reused:false};
+        if (created.totalCents === 0) {
+          await validateOrderFulfillment(tx, created);
+          const completed = await fulfillPaidOrder(tx, created, new Date());
+          return { order: completed, reused: false };
         }
         return {
           order: created,

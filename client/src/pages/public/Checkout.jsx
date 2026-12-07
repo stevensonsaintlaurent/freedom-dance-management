@@ -1,2 +1,250 @@
-import {useEffect,useRef,useState} from 'react';import {Link,useNavigate} from 'react-router-dom';import {useAuth} from '../../auth/AuthContext';import {useCart} from '../../context/CartContext';import {quoteCart,createOrder,errorMessage} from '../../api/checkoutApi';import {Shell,button,ErrorText} from '../../components/checkout/ui';import CustomerDetails from '../../components/checkout/CustomerDetails';import OrderSummary from '../../components/checkout/OrderSummary';
-export default function Checkout(){const {user,isLoading}=useAuth();const {items,attempt,setAttempt,complete}=useCart();const navigate=useNavigate();const [form,setForm]=useState({firstName:'',lastName:'',email:'',phone:''}),[quote,setQuote]=useState(null),[error,setError]=useState(''),[busy,setBusy]=useState(false);const lock=useRef(false);const member=items.some(i=>i.type==='MEMBERSHIP');useEffect(()=>{if(user)setForm({firstName:user.firstName||'',lastName:user.lastName||'',email:user.email||'',phone:user.phone||''})},[user]);useEffect(()=>{let live=true;if(items.length&&!attempt)quoteCart(items).then(q=>live&&setQuote(q)).catch(e=>live&&setError(errorMessage(e)));return()=>{live=false}},[items,attempt]);async function submit(e){e.preventDefault();if(lock.current||isLoading||(!quote&&!attempt)||(member&&!user))return;if(attempt&&attempt.owner!==(user?.id||null)){setError('Sign in as the original checkout customer to retry.');return}lock.current=true;setBusy(true);setError('');const payload=attempt?.payload||{items,customer:Object.fromEntries(Object.entries(form).map(([k,v])=>[k,v.trim()])),paymentMethod:'PAY_AT_STUDIO',marketingConsent:false,idempotencyKey:crypto.randomUUID()};setAttempt({payload,owner:user?.id||null,quote:attempt?.quote||quote});try{const order=await createOrder(payload);complete();navigate('/checkout/success',{replace:true,state:{order}})}catch(e){setError(errorMessage(e));if([400,401,403,404,422].includes(e.response?.status))setAttempt(null)}finally{lock.current=false;setBusy(false)}}return <Shell title="Checkout"><Link to="/cart">Back to cart</Link><ErrorText message={error}/>{!items.length?<p>Your cart is empty.</p>:isLoading?<p>Checking account…</p>:member&&!user?<p>Membership purchases require an account. <Link to="/login" state={{from:'/checkout'}}>Sign in</Link> or <Link to="/register">register</Link>.</p>:<form className="space-y-5" onSubmit={submit}><CustomerDetails form={attempt?.payload.customer||form} setForm={setForm} user={user} disabled={busy||!!attempt}/><OrderSummary quote={attempt?.quote||quote}/><p>Pay at studio. Online card payments are not available yet. Paid reservations remain pending until payment is recorded.</p>{attempt&&<p>Retry the same request if the result is uncertain. Do not start a second order.</p>}<button className={button} disabled={busy||(!quote&&!attempt)}>{busy?'Submitting…':attempt?'Retry same order':'Place order'}</button></form>}</Shell>}
+import { useEffect, useRef, useState } from "react";
+import { Link, useNavigate } from "react-router-dom";
+
+import { useAuth } from "../../auth/AuthContext";
+import { useCart } from "../../context/CartContext";
+
+import {
+  quoteCart,
+  createOrder,
+  startStripeCheckout,
+  errorMessage,
+} from "../../api/checkoutApi";
+
+import { Shell, button, ErrorText } from "../../components/checkout/ui";
+
+import CustomerDetails from "../../components/checkout/CustomerDetails";
+import OrderSummary from "../../components/checkout/OrderSummary";
+
+export default function Checkout() {
+  const { user, isLoading } = useAuth();
+
+  const { items, attempt, setAttempt, complete } = useCart();
+
+  const navigate = useNavigate();
+
+  const [form, setForm] = useState({
+    firstName: "",
+    lastName: "",
+    email: "",
+    phone: "",
+  });
+
+  const [quote, setQuote] = useState(null);
+  const [error, setError] = useState("");
+  const [busy, setBusy] = useState(false);
+
+  const [paymentMethod, setPaymentMethod] = useState("PAY_AT_STUDIO");
+
+  const lock = useRef(false);
+
+  const member = items.some((item) => item.type === "MEMBERSHIP");
+
+  const onlineAvailable =
+    import.meta.env.VITE_STRIPE_CHECKOUT_ENABLED === "true";
+
+  const selectedMethod = attempt?.payload.paymentMethod || paymentMethod;
+
+  useEffect(() => {
+    if (user) {
+      setForm({
+        firstName: user.firstName || "",
+        lastName: user.lastName || "",
+        email: user.email || "",
+        phone: user.phone || "",
+      });
+    }
+  }, [user]);
+
+  useEffect(() => {
+    let live = true;
+
+    if (items.length && !attempt) {
+      quoteCart(items)
+        .then((result) => {
+          if (live) setQuote(result);
+        })
+        .catch((err) => {
+          if (live) setError(errorMessage(err));
+        });
+    }
+
+    return () => {
+      live = false;
+    };
+  }, [items, attempt]);
+
+  async function submit(event) {
+    event.preventDefault();
+
+    if (lock.current || isLoading || (!quote && !attempt)) {
+      return;
+    }
+
+    if ((member || selectedMethod === "ONLINE") && !user) {
+      setError("Please sign in to continue.");
+      return;
+    }
+
+    if (attempt && attempt.owner !== (user?.id || null)) {
+      setError("Sign in as the original checkout customer.");
+      return;
+    }
+
+    lock.current = true;
+    setBusy(true);
+    setError("");
+
+    const payload = attempt?.payload || {
+      items,
+
+      customer: Object.fromEntries(
+        Object.entries(form).map(([key, value]) => [key, value.trim()]),
+      ),
+
+      paymentMethod: selectedMethod,
+      marketingConsent: false,
+      idempotencyKey: crypto.randomUUID(),
+    };
+
+    setAttempt({
+      payload,
+      owner: user?.id || null,
+      quote: attempt?.quote || quote,
+    });
+
+    try {
+      const order = await createOrder(payload);
+      setAttempt({
+        payload,
+        owner: user?.id || null,
+        quote: attempt?.quote || quote,
+        orderId: order.id,
+      });
+
+      if (
+        payload.paymentMethod === "ONLINE" &&
+        order.paymentStatus !== "PAID"
+      ) {
+        const checkout = await startStripeCheckout(order.id);
+
+        window.location.assign(checkout.checkoutUrl);
+        return;
+      }
+
+      complete();
+
+      navigate("/checkout/success", {
+        replace: true,
+        state: { order },
+      });
+    } catch (err) {
+      setError(errorMessage(err));
+
+      // Preserve the original attempt for safe retries.
+      // Do not generate another order automatically.
+    } finally {
+      lock.current = false;
+      setBusy(false);
+    }
+  }
+
+  return (
+    <Shell title="Checkout">
+      <Link to="/cart">Back to cart</Link>
+
+      <ErrorText message={error} />
+
+      {!items.length ? (
+        <p>Your cart is empty.</p>
+      ) : isLoading ? (
+        <p>Checking account...</p>
+      ) : member && !user ? (
+        <p>
+          Membership purchases require an account.{" "}
+          <Link to="/login" state={{ from: "/checkout" }}>
+            Sign in
+          </Link>
+          {" or "}
+          <Link to="/register">register</Link>.
+        </p>
+      ) : (
+        <form className="space-y-5" onSubmit={submit}>
+          <CustomerDetails
+            form={attempt?.payload.customer || form}
+            setForm={setForm}
+            user={user}
+            disabled={busy || !!attempt}
+          />
+
+          <OrderSummary quote={attempt?.quote || quote} />
+
+          <fieldset
+            disabled={busy || !!attempt}
+            className="space-y-3 rounded-xl border border-zinc-700 p-4"
+          >
+            <legend className="px-2 font-semibold">Payment method</legend>
+
+            <label className="flex items-center gap-3">
+              <input
+                type="radio"
+                name="paymentMethod"
+                value="PAY_AT_STUDIO"
+                checked={selectedMethod === "PAY_AT_STUDIO"}
+                onChange={() => setPaymentMethod("PAY_AT_STUDIO")}
+              />
+              Pay at studio
+            </label>
+
+            {(onlineAvailable || selectedMethod === "ONLINE") && (
+              <label className="flex items-center gap-3">
+                <input
+                  type="radio"
+                  name="paymentMethod"
+                  value="ONLINE"
+                  checked={selectedMethod === "ONLINE"}
+                  onChange={() => setPaymentMethod("ONLINE")}
+                />
+                Pay securely online with Stripe
+              </label>
+            )}
+          </fieldset>
+
+          {selectedMethod === "ONLINE" && !user && (
+            <p>
+              <Link to="/login" state={{ from: "/checkout" }}>
+                Sign in
+              </Link>{" "}
+              to pay online.
+            </p>
+          )}
+
+          {attempt && (
+            <p className="text-amber-400">
+              Retry the original checkout if the result is uncertain. Do not
+              create another order.
+            </p>
+          )}
+
+          <button
+            type="submit"
+            className={button}
+            disabled={
+              busy ||
+              (!quote && !attempt) ||
+              (selectedMethod === "ONLINE" && !user)
+            }
+          >
+            {busy
+              ? "Processing..."
+              : attempt
+                ? "Retry checkout"
+                : selectedMethod === "ONLINE"
+                  ? "Continue to secure payment"
+                  : "Place order"}
+          </button>
+        </form>
+      )}
+    </Shell>
+  );
+}

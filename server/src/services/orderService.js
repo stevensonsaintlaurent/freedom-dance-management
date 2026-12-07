@@ -28,14 +28,11 @@ export const cancelOrder = async (orderId, staffId) => {
             })
           : null;
 
-        if (
-          !staff?.isActive ||
-          !["ADMIN", "MANAGER"].includes(staff.role)
-        ) {
+        if (!staff?.isActive || !["ADMIN", "MANAGER"].includes(staff.role)) {
           throw new CheckoutError(
             "Order cancellation is not permitted.",
             403,
-            "FORBIDDEN"
+            "FORBIDDEN",
           );
         }
 
@@ -45,11 +42,7 @@ export const cancelOrder = async (orderId, staffId) => {
         });
 
         if (!order) {
-          throw new CheckoutError(
-            "Order not found.",
-            404,
-            "ORDER_NOT_FOUND"
-          );
+          throw new CheckoutError("Order not found.", 404, "ORDER_NOT_FOUND");
         }
 
         if (order.status === "CANCELLED") {
@@ -60,6 +53,7 @@ export const cancelOrder = async (orderId, staffId) => {
         }
 
         if (
+          order.paymentMethod === "ONLINE" ||
           order.status !== "PENDING" ||
           order.paymentStatus !== "UNPAID" ||
           order.paidCents !== 0 ||
@@ -68,7 +62,7 @@ export const cancelOrder = async (orderId, staffId) => {
           throw new CheckoutError(
             "This order requires a payment or refund review.",
             409,
-            "ORDER_NOT_CANCELLABLE"
+            "ORDER_NOT_CANCELLABLE",
           );
         }
 
@@ -76,15 +70,18 @@ export const cancelOrder = async (orderId, staffId) => {
           throw new CheckoutError(
             "The order has no items.",
             409,
-            "EMPTY_ORDER"
+            "EMPTY_ORDER",
           );
         }
 
         const cancelledAt = new Date();
 
         for (const item of order.items) {
-          if(item.type === "MEMBERSHIP" && item.status === "RESERVED") {
-            await tx.orderItem.update({where:{id:item.id},data:{status:"CANCELLED",cancelledAt}});
+          if (item.type === "MEMBERSHIP" && item.status === "RESERVED") {
+            await tx.orderItem.update({
+              where: { id: item.id },
+              data: { status: "CANCELLED", cancelledAt },
+            });
             continue;
           }
           const booking = item.weeklyClassBooking;
@@ -99,7 +96,7 @@ export const cancelOrder = async (orderId, staffId) => {
             throw new CheckoutError(
               "This order requires manual review.",
               409,
-              "ORDER_REQUIRES_REVIEW"
+              "ORDER_REQUIRES_REVIEW",
             );
           }
 
@@ -156,14 +153,14 @@ export const cancelOrder = async (orderId, staffId) => {
         isolationLevel: "Serializable",
         maxWait: 10000,
         timeout: 60000,
-      }
+      },
     );
   } catch (error) {
     if (error.code === "P2034") {
       throw new CheckoutError(
         "Order changed during cancellation. Try again.",
         409,
-        "ORDER_CONFLICT"
+        "ORDER_CONFLICT",
       );
     }
 
