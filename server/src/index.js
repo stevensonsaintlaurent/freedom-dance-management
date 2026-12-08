@@ -73,6 +73,8 @@ app.use(
   }),
 );
 
+app.use("/api/payments/stripe/webhook", stripeWebhookRoutes);
+
 app.use(express.json({ limit: "20kb" }));
 app.use(cookieParser());
 
@@ -96,6 +98,7 @@ app.get("/api/health", (req, res) => {
       ? {
           environment: "test",
           databaseVerified: testDatabaseVerified,
+          stripeSandbox: environment.stripeSandbox,
           emailEnabled: environment.emailEnabled,
           smsEnabled: environment.smsEnabled,
           aiEnabled: environment.aiEnabled,
@@ -140,7 +143,7 @@ app.use("/api/customer", customerRoutes);
 app.use("/api/payments", paymentRoutes);
 app.use("/api/membership-plans", membershipPlanRoutes);
 app.use("/api/memberships", membershipRoutes);
-app.use("/api/payments/stripe/webhook", stripeWebhookRoutes);
+
 app.use("/api/payments/stripe", stripeCheckoutRoutes);
 
 // ==========================================
@@ -201,11 +204,16 @@ async function verifyStartupSafety() {
   };
 
   for (const [service, enabled] of Object.entries(externalServices)) {
-    if (enabled !== false) {
+    const expected =
+      ["stripe", "payments"].includes(service)
+        ? environment.stripeSandbox
+        : false;
+
+    if (enabled !== expected) {
       throw new Error(`Unsafe test configuration: ${service} is not disabled.`);
     }
 
-    console.log(`[PASS] ${service}: disabled`);
+    console.log(`[PASS] ${service}: ${expected ? "sandbox only" : "disabled"}`);
   }
 
   const externalFlags = [
@@ -218,7 +226,12 @@ async function verifyStartupSafety() {
   ];
 
   for (const flag of externalFlags) {
-    if (process.env[flag] !== "false") {
+    const expected =
+      ["STRIPE_ENABLED", "PAYMENTS_ENABLED"].includes(flag)
+        ? String(environment.stripeSandbox)
+        : "false";
+
+    if (process.env[flag] !== expected) {
       throw new Error(`Unsafe environment flag: ${flag}`);
     }
   }
@@ -273,7 +286,7 @@ async function startServer() {
   if (environment.isTest) {
     console.log(" Database: Local PostgreSQL");
     console.log(" Database verified: YES");
-    console.log(" External services: DISABLED");
+    console.log(" External services:", environment.stripeSandbox ? "STRIPE SANDBOX ONLY" : "DISABLED");
   }
 
   console.log("==========================================");

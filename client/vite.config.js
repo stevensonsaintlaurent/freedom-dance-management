@@ -9,7 +9,8 @@ import path from "node:path";
 // ==========================================
 
 export default defineConfig(({ mode }) => {
-  const isTest = mode === "test";
+  const stripeSandbox = mode === "stripe-sandbox";
+  const isTest = mode === "test" || stripeSandbox;
 
   const backendUrl = isTest ? "http://127.0.0.1:5001" : "http://localhost:5000";
 
@@ -30,6 +31,8 @@ export default defineConfig(({ mode }) => {
 
     define: isTest
       ? {
+          "import.meta.env.VITE_STRIPE_CHECKOUT_ENABLED":
+            JSON.stringify(String(stripeSandbox)),
           "import.meta.env.VITE_API_URL": JSON.stringify(
             "http://127.0.0.1:5001",
           ),

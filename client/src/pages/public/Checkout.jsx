@@ -155,6 +155,13 @@ export default function Checkout() {
 
       <ErrorText message={error} />
 
+      {import.meta.env.MODE === "stripe-sandbox" && (
+        <div className="rounded-xl border border-amber-600 p-4 text-amber-400">
+          Stripe sandbox testing only. Do not use real card details.
+          No real money will be charged by sandbox payments.
+        </div>
+      )}
+
       {!items.length ? (
         <p>Your cart is empty.</p>
       ) : isLoading ? (

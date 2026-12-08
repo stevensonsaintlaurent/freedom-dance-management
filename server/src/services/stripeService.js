@@ -10,7 +10,7 @@ let stripeClient;
 
 export const getStripeClient = () => {
   if (
-    environment.isTest ||
+    !environment.isTest || !environment.stripeSandbox ||
     !environment.paymentsEnabled ||
     process.env.STRIPE_ENABLED !== "true"
   ) {

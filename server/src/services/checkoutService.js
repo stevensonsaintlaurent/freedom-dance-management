@@ -291,7 +291,7 @@ export const createCheckoutOrder = async (input, userId = null) => {
     }
 
     if (
-      environment.isTest ||
+      !environment.isTest || !environment.stripeSandbox ||
       !environment.stripeEnabled ||
       !environment.paymentsEnabled ||
       !process.env.STRIPE_SECRET_KEY?.startsWith("sk_test_")

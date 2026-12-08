@@ -1,0 +1,1385 @@
+========================================
+FILE: src/services/checkoutService.js
+========================================
+import { createHash, randomUUID } from "node:crypto";
+
+import {
+  validateMembershipPurchase,
+  reserveMembership,
+} from "./membershipPurchaseService.js";
+import {
+  validateOrderFulfillment,
+  fulfillPaidOrder,
+} from "./orderFulfillmentService.js";
+import prisma from "../lib/prisma.js";
+
+import {
+  calculateCheckoutQuote,
+  CheckoutError,
+} from "./checkoutPricingService.js";
+
+import { ensureSessionAvailable } from "./weeklyBookingService.js";
+
+import { createBookingNotifications } from "./notificationService.js";
+
+import { createCheckoutSchema } from "../validators/checkoutValidator.js";
+
+import { localToUtc } from "../utils/rentalDateTime.js";
+import environment from "../config/env.js";
+
+// ==========================================
+// CONFIGURATION
+// ==========================================
+
+const ACTIVE_BOOKING_STATUSES = ["PENDING", "CONFIRMED"];
+
+const ORDER_INCLUDE = {
+  items: {
+    include: {
+      weeklyClassBooking: true,
+    },
+    orderBy: {
+      createdAt: "asc",
+    },
+  },
+};
+
+// ==========================================
+// REQUEST VALIDATION
+// ==========================================
+
+const validateRequest = (input) => {
+  const result = createCheckoutSchema.safeParse(input);
+
+  if (!result.success) {
+    throw new CheckoutError(
+      "Invalid checkout request.",
+      400,
+      "INVALID_CHECKOUT_REQUEST",
+    );
+  }
+
+  return result.data;
+};
+
+// ==========================================
+// REQUEST HASH
+// ==========================================
+
+const createRequestHash = (request) => {
+  const normalized = {
+    customer: {
+      firstName: request.customer.firstName,
+      lastName: request.customer.lastName,
+      email: request.customer.email,
+      phone: request.customer.phone,
+    },
+
+    items: request.items
+      .map((item) => ({
+        type: item.type,
+        productId: item.productId,
+        serviceDate: item.serviceDate ?? null,
+        quantity: item.quantity,
+      }))
+      .sort((a, b) => JSON.stringify(a).localeCompare(JSON.stringify(b))),
+
+    paymentMethod: request.paymentMethod,
+
+    marketingConsent: request.marketingConsent,
+
+    notes: request.notes ?? null,
+  };
+
+  return createHash("sha256").update(JSON.stringify(normalized)).digest("hex");
+};
+
+// ==========================================
+// ORDER REFERENCE
+// ==========================================
+
+const createOrderReference = () => {
+  const date = new Date().toISOString().slice(0, 10).replaceAll("-", "");
+
+  return `FDS-ORD-${date}-${randomUUID()}`;
+};
+
+// ==========================================
+// DUPLICATE REQUEST PROTECTION
+// ==========================================
+
+const verifyExistingOrder = (existing, requestHash) => {
+  if (existing.requestHash !== requestHash) {
+    throw new CheckoutError(
+      "This checkout request ID has already been used.",
+      409,
+      "IDEMPOTENCY_CONFLICT",
+    );
+  }
+
+  return {
+    order: existing,
+    reused: true,
+  };
+};
+
+// ==========================================
+// SHARED SCHEDULING ERROR MAPPING
+// ==========================================
+
+const mapSchedulingError = (error) => {
+  const messages = {
+    CLASS_NOT_AVAILABLE: "This class is no longer available.",
+
+    INVALID_CLASS_DAY: "The selected date does not match the class schedule.",
+
+    STUDIO_CANCELLED: "The studio is closed on the selected date.",
+
+    CLASS_CANCELLED: "The selected class has been cancelled.",
+
+    INVALID_CLASS_SCHEDULE: "The class schedule is invalid.",
+
+    ROOM_NOT_AVAILABLE: "The assigned room is unavailable.",
+
+    EVENT_CONFLICT: "The class conflicts with a special event.",
+
+    ROOM_SCHEDULE_CONFLICT: "The class conflicts with another studio activity.",
+  };
+
+  if (Object.hasOwn(messages, error.message)) {
+    return new CheckoutError(messages[error.message], 409, error.message);
+  }
+
+  return error;
+};
+
+// ==========================================
+// VERIFY CLASS RESERVATION
+// ==========================================
+
+const verifyClassReservation = async (tx, item, customer) => {
+  try {
+    await ensureSessionAvailable(tx, item.productId, item.serviceDate);
+  } catch (error) {
+    throw mapSchedulingError(error);
+  }
+
+  const date = item.serviceDate.toISOString().slice(0, 10);
+
+  const startsAt = localToUtc(date, item.metadata.startTimeMinutes);
+
+  if (startsAt.getTime() <= Date.now()) {
+    throw new CheckoutError(
+      "This class has already started.",
+      409,
+      "CLASS_ALREADY_STARTED",
+    );
+  }
+
+  const existingBooking = await tx.weeklyClassBooking.findFirst({
+    where: {
+      weeklyClassId: item.productId,
+
+      classDate: item.serviceDate,
+
+      guestEmail: customer.email,
+
+      status: {
+        in: ACTIVE_BOOKING_STATUSES,
+      },
+    },
+
+    select: {
+      id: true,
+    },
+  });
+
+  if (existingBooking) {
+    throw new CheckoutError(
+      "You already have an active reservation for this class.",
+      409,
+      "ALREADY_BOOKED",
+    );
+  }
+
+  return startsAt;
+};
+
+// ==========================================
+// CREATE WEEKLY CLASS ORDER ITEM
+// ==========================================
+
+const createWeeklyClassItem = async (tx, order, item, request, startsAt) => {
+  const endsAt = new Date(
+    startsAt.getTime() + item.metadata.durationMinutes * 60000,
+  );
+
+  const orderItem = await tx.orderItem.create({
+    data: {
+      orderId: order.id,
+
+      type: "WEEKLY_CLASS",
+
+      productId: item.productId,
+
+      title: item.title,
+      description: item.description,
+
+      quantity: 1,
+
+      unitPriceCents: item.unitPriceCents,
+      subtotalCents: item.subtotalCents,
+      discountCents: item.discountCents,
+      taxCents: item.taxCents,
+      totalCents: item.totalCents,
+
+      serviceDate: item.serviceDate,
+
+      startsAt,
+      endsAt,
+
+      status: "RESERVED",
+
+      metadata: item.metadata,
+    },
+  });
+
+  const booking = await tx.weeklyClassBooking.create({
+    data: {
+      bookingReference: order.reference,
+
+      guestFirstName: request.customer.firstName,
+
+      guestLastName: request.customer.lastName,
+
+      guestEmail: request.customer.email,
+
+      guestPhone: request.customer.phone,
+
+      weeklyClassId: item.productId,
+
+      classDate: item.serviceDate,
+
+      status: "PENDING",
+
+      priceCents: item.totalCents,
+
+      marketingConsent: request.marketingConsent,
+
+      smsConsent: false,
+
+      notes: request.notes ?? null,
+
+      orderItemId: orderItem.id,
+    },
+  });
+
+  await createBookingNotifications(tx, booking.id);
+
+  return booking;
+};
+
+// ==========================================
+// CREATE CHECKOUT ORDER
+// ==========================================
+
+export const createCheckoutOrder = async (input, userId = null) => {
+  const request = validateRequest(input);
+
+  // Online payments are not implemented yet.
+
+  if (request.paymentMethod === "ONLINE") {
+    if (!userId) {
+      throw new CheckoutError("Sign in to pay online.", 401, "AUTH_REQUIRED");
+    }
+
+    if (
+      environment.isTest ||
+      !environment.stripeEnabled ||
+      !environment.paymentsEnabled ||
+      !process.env.STRIPE_SECRET_KEY?.startsWith("sk_test_")
+    ) {
+      throw new CheckoutError(
+        "Online payments are currently unavailable.",
+        503,
+        "ONLINE_PAYMENT_DISABLED",
+      );
+    }
+  }
+
+  const hasMembership = request.items.some(
+    (item) => item.type === "MEMBERSHIP",
+  );
+  if (hasMembership && !userId)
+    throw new CheckoutError(
+      "Sign in to purchase a membership",
+      401,
+      "AUTH_REQUIRED",
+    );
+  if (hasMembership && request.items.length !== 1)
+    throw new CheckoutError(
+      "Purchase memberships separately",
+      409,
+      "SEPARATE_MEMBERSHIP_CHECKOUT",
+    );
+
+  // Marketing consent requires versioned
+  // consent collection before activation.
+
+  if (request.marketingConsent) {
+    throw new CheckoutError(
+      "Marketing subscriptions are not available yet.",
+      400,
+      "MARKETING_CONSENT_DISABLED",
+    );
+  }
+
+  const requestHash = userId
+    ? createHash("sha256")
+        .update(`${userId}:${createRequestHash(request)}`)
+        .digest("hex")
+    : createRequestHash(request);
+
+  try {
+    return await prisma.$transaction(
+      async (tx) => {
+        // ----------------------------------
+        // Idempotency protection
+        // ----------------------------------
+
+        const existing = await tx.order.findUnique({
+          where: {
+            idempotencyKey: request.idempotencyKey,
+          },
+
+          include: ORDER_INCLUDE,
+        });
+
+        if (existing) {
+          return verifyExistingOrder(existing, requestHash);
+        }
+
+        // ----------------------------------
+        // Server-side pricing and capacity
+        // ----------------------------------
+
+        if (userId) {
+          const user = await tx.user.findUnique({ where: { id: userId } });
+          if (
+            !user?.isActive ||
+            user.email.toLowerCase() !== request.customer.email
+          )
+            throw new CheckoutError(
+              "Use your account email",
+              403,
+              "ACCOUNT_MISMATCH",
+            );
+        }
+        const quote = await calculateCheckoutQuote(request.items, tx);
+
+        // ----------------------------------
+        // Validate all reservations
+        // ----------------------------------
+
+        const validatedItems = [];
+
+        for (const item of quote.items) {
+          if (item.type === "MEMBERSHIP") {
+            await validateMembershipPurchase(tx, userId, item);
+            validatedItems.push({ item });
+            continue;
+          }
+          const startsAt = await verifyClassReservation(
+            tx,
+            item,
+            request.customer,
+          );
+
+          validatedItems.push({
+            item,
+            startsAt,
+          });
+        }
+
+        // ----------------------------------
+        // Create parent order
+        // ----------------------------------
+
+        const order = await tx.order.create({
+          data: {
+            reference: createOrderReference(),
+            userId,
+
+            guestFirstName: request.customer.firstName,
+
+            guestLastName: request.customer.lastName,
+
+            guestEmail: request.customer.email,
+
+            guestPhone: request.customer.phone,
+
+            status: "PENDING",
+
+            paymentStatus: "UNPAID",
+
+            paymentMethod: request.paymentMethod,
+
+            currency: quote.currency,
+
+            subtotalCents: quote.subtotalCents,
+
+            discountCents: quote.discountCents,
+
+            taxCents: quote.taxCents,
+
+            totalCents: quote.totalCents,
+
+            paidCents: 0,
+            refundedCents: 0,
+
+            marketingConsent: false,
+            smsConsent: false,
+            checkoutReminderConsent: false,
+
+            idempotencyKey: request.idempotencyKey,
+
+            requestHash,
+          },
+        });
+
+        // ----------------------------------
+        // Create linked reservations
+        // ----------------------------------
+
+        for (const { item, startsAt } of validatedItems) {
+          if (item.type === "MEMBERSHIP")
+            await reserveMembership(tx, order, item);
+          else await createWeeklyClassItem(tx, order, item, request, startsAt);
+        }
+
+        // ----------------------------------
+        // Return completed transaction data
+        // ----------------------------------
+
+        const created = await tx.order.findUniqueOrThrow({
+          where: {
+            id: order.id,
+          },
+
+          include: ORDER_INCLUDE,
+        });
+
+        if (created.totalCents === 0) {
+          await validateOrderFulfillment(tx, created);
+          const completed = await fulfillPaidOrder(tx, created, new Date());
+          return { order: completed, reused: false };
+        }
+        return {
+          order: created,
+          reused: false,
+        };
+      },
+
+      {
+        isolationLevel: "Serializable",
+        maxWait: 10000,
+        timeout: 60000,
+      },
+    );
+  } catch (error) {
+    if (error.code === "P2034" || error.code === "P2002") {
+      // A concurrent request may have already
+      // completed the same checkout.
+
+      const existing = await prisma.order.findUnique({
+        where: {
+          idempotencyKey: request.idempotencyKey,
+        },
+
+        include: ORDER_INCLUDE,
+      });
+
+      if (existing) {
+        return verifyExistingOrder(existing, requestHash);
+      }
+
+      throw new CheckoutError(
+        "Checkout availability changed. Please try again.",
+        409,
+        "CHECKOUT_CONFLICT",
+      );
+    }
+
+    throw error;
+  }
+};
+
+========================================
+FILE: src/services/stripeSessionService.js
+========================================
+import prisma from "../lib/prisma.js";
+import {
+  getStripeClient,
+  createStripeCheckoutSession,
+  retrieveStripeCheckoutSession,
+} from "./stripeService.js";
+
+export const prepareStripeSession = async (orderId, userId) => {
+  getStripeClient();
+  if (!userId) {
+    throw new Error("Authentication required.");
+  }
+
+  const { order, payment } = await prisma.$transaction(
+    async (tx) => {
+      const order = await tx.order.findFirst({
+        where: {
+          id: orderId,
+          userId,
+        },
+        include: {
+          items: true,
+          payments: true,
+        },
+      });
+
+      if (!order) {
+        throw new Error("Order not found.");
+      }
+
+      if (
+        order.paymentMethod !== "ONLINE" ||
+        order.status !== "PENDING" ||
+        order.paymentStatus !== "UNPAID" ||
+        order.paidCents !== 0 ||
+        order.refundedCents !== 0 ||
+        order.currency !== "USD" ||
+        order.totalCents <= 0
+      ) {
+        throw new Error("Order is not eligible for online payment.");
+      }
+
+      if (
+        order.payments.length > 1 ||
+        order.payments.some(
+          (payment) =>
+            payment.provider !== "STRIPE" ||
+            payment.status !== "PENDING" ||
+            payment.isLiveMode !== false ||
+            payment.refundedCents !== 0 ||
+            payment.paidAt ||
+            payment.idempotencyKey !== `fds-stripe-${order.id}`,
+        )
+      ) {
+        throw new Error("Existing payments require reconciliation.");
+      }
+
+      const idempotencyKey = `fds-stripe-${order.id}`;
+
+      const payment = await tx.payment.upsert({
+        where: { idempotencyKey },
+
+        create: {
+          orderId: order.id,
+          provider: "STRIPE",
+          method: "CARD",
+          status: "PENDING",
+          currency: order.currency,
+          amountCents: order.totalCents,
+          refundedCents: 0,
+          idempotencyKey,
+          isLiveMode: false,
+        },
+
+        update: {},
+      });
+
+      if (
+        payment.orderId !== order.id ||
+        payment.provider !== "STRIPE" ||
+        payment.status !== "PENDING" ||
+        payment.amountCents !== order.totalCents ||
+        payment.currency !== order.currency ||
+        payment.isLiveMode !== false
+      ) {
+        throw new Error("Payment requires reconciliation.");
+      }
+
+      return { order, payment };
+    },
+    {
+      isolationLevel: "Serializable",
+    },
+  );
+
+  const session = payment.stripeCheckoutSessionId
+    ? await retrieveStripeCheckoutSession(payment.stripeCheckoutSessionId)
+    : await createStripeCheckoutSession(order);
+
+  if (
+    session.livemode !== false ||
+    session.client_reference_id !== order.id ||
+    session.metadata?.orderId !== order.id ||
+    session.amount_total !== order.totalCents ||
+    session.currency !== "usd"
+  ) {
+    throw new Error("Stripe session does not match order.");
+  }
+
+  const updated = await prisma.payment.updateMany({
+    where: {
+      id: payment.id,
+      status: "PENDING",
+      OR: [
+        { stripeCheckoutSessionId: null },
+        { stripeCheckoutSessionId: session.id },
+      ],
+    },
+    data: {
+      stripeCheckoutSessionId: session.id,
+    },
+  });
+
+  if (updated.count !== 1) {
+    throw new Error("Payment requires reconciliation.");
+  }
+
+  if (
+    session.status !== "open" ||
+    session.payment_status !== "unpaid" ||
+    !session.url
+  ) {
+    throw new Error("Stripe session is no longer payable.");
+  }
+
+  const checkoutUrl = new URL(session.url);
+
+  if (
+    checkoutUrl.protocol !== "https:" ||
+    checkoutUrl.hostname !== "checkout.stripe.com"
+  ) {
+    throw new Error("Invalid Stripe checkout URL.");
+  }
+
+  return {
+    reused: Boolean(payment.stripeCheckoutSessionId),
+    orderId: order.id,
+    sessionId: session.id,
+    checkoutUrl: checkoutUrl.href,
+  };
+};
+
+========================================
+FILE: src/services/stripeCheckoutContract.js
+========================================
+// Pure contract helpers: no network or database access.
+export function checkoutParameters(order, clientUrl) {
+  if (order.paymentMethod !== 'ONLINE' || order.status !== 'PENDING' || order.paymentStatus !== 'UNPAID' || order.paidCents !== 0 || order.refundedCents !== 0 || order.currency !== 'USD' || !Number.isSafeInteger(order.totalCents) || order.totalCents <= 0) throw new Error('Order is not eligible for online payment');
+  const url = new URL(clientUrl);
+  if (url.protocol !== 'https:' && !(url.protocol === 'http:' && ['localhost','127.0.0.1'].includes(url.hostname))) throw new Error('Invalid checkout return origin');
+  return {mode:'payment', payment_method_types:['card'], client_reference_id:order.id, metadata:{orderId:order.id}, line_items:[{quantity:1,price_data:{currency:'usd',unit_amount:order.totalCents,product_data:{name:`Freedom Dance Studio order ${order.reference}`}}}], success_url:`${url.origin}/checkout/success?session_id={CHECKOUT_SESSION_ID}`,cancel_url:`${url.origin}/checkout`};
+}
+export function verifyPaidSession(session, order, payment) {
+  if (payment.provider !== 'STRIPE' || payment.orderId !== order.id || order.paymentMethod !== 'ONLINE' || session.id !== payment.stripeCheckoutSessionId || session.metadata?.orderId !== order.id || session.client_reference_id !== order.id || session.mode !== 'payment' || session.status !== 'complete' || session.payment_status !== 'paid' || session.currency !== 'usd' || order.currency !== 'USD' || payment.currency !== 'USD' || session.amount_total !== order.totalCents || payment.amountCents !== order.totalCents || session.livemode !== payment.isLiveMode || typeof session.payment_intent !== 'string' || !session.payment_intent.startsWith('pi_') || (payment.stripePaymentIntentId && payment.stripePaymentIntentId !== session.payment_intent)) throw new Error('Stripe payment does not match order');
+  return session.payment_intent;
+}
+
+========================================
+FILE: src/services/stripeExpirationService.js
+========================================
+import prisma from "../lib/prisma.js";
+
+import { retrieveStripeCheckoutSession } from "./stripeService.js";
+
+import { cancelBookingReminders } from "./notificationService.js";
+
+export async function reconcileExpiredSession(sessionId) {
+  const session = await retrieveStripeCheckoutSession(sessionId);
+
+  return applyExpiredSession(session, sessionId);
+}
+
+export async function applyExpiredSession(session, sessionId) {
+  if (
+    session.id !== sessionId ||
+    session.livemode !== false ||
+    session.mode !== "payment" ||
+    session.status !== "expired" ||
+    session.payment_status !== "unpaid" ||
+    session.payment_intent !== null
+  ) {
+    throw new Error("Session requires payment reconciliation.");
+  }
+
+  return prisma.$transaction(
+    async (tx) => {
+      const payment = await tx.payment.findUnique({
+        where: {
+          stripeCheckoutSessionId: sessionId,
+        },
+      });
+
+      if (!payment) {
+        throw new Error("Payment record not found.");
+      }
+
+      const order = await tx.order.findUniqueOrThrow({
+        where: { id: payment.orderId },
+        include: {
+          payments: true,
+          items: {
+            include: {
+              weeklyClassBooking: true,
+            },
+          },
+        },
+      });
+
+      if (
+        payment.provider !== "STRIPE" ||
+        payment.isLiveMode !== false ||
+        payment.currency !== "USD" ||
+        order.currency !== "USD" ||
+        order.paymentMethod !== "ONLINE" ||
+        session.metadata?.orderId !== order.id ||
+        session.client_reference_id !== order.id ||
+        session.currency !== "usd" ||
+        session.amount_total !== order.totalCents ||
+        payment.amountCents !== order.totalCents
+      ) {
+        throw new Error("Payment contract mismatch.");
+      }
+
+      if (order.status === "EXPIRED" && payment.status === "CANCELLED") {
+        return {
+          reused: true,
+          orderId: order.id,
+          status: order.status,
+        };
+      }
+
+      if (
+        order.status !== "PENDING" ||
+        order.paymentStatus !== "UNPAID" ||
+        order.paidCents !== 0 ||
+        order.refundedCents !== 0 ||
+        payment.status !== "PENDING" ||
+        payment.refundedCents !== 0 ||
+        payment.paidAt ||
+        payment.stripePaymentIntentId ||
+        order.payments.length !== 1 ||
+        !order.items.length
+      ) {
+        throw new Error("Order requires manual review.");
+      }
+
+      const now = new Date();
+
+      for (const item of order.items) {
+        if (item.status !== "RESERVED") {
+          throw new Error("Order item requires manual review.");
+        }
+
+        if (item.type === "WEEKLY_CLASS") {
+          const booking = item.weeklyClassBooking;
+
+          if (
+            !booking ||
+            booking.status !== "PENDING" ||
+            booking.paidAt ||
+            booking.attendanceStatus
+          ) {
+            throw new Error("Reservation requires manual review.");
+          }
+
+          await tx.weeklyClassBooking.update({
+            where: { id: booking.id },
+            data: { status: "CANCELLED" },
+          });
+
+          await cancelBookingReminders(tx, booking.id);
+
+          await tx.notificationDelivery.updateMany({
+            where: {
+              weeklyBookingId: booking.id,
+              status: {
+                in: ["PENDING", "FAILED"],
+              },
+            },
+            data: {
+              status: "CANCELLED",
+            },
+          });
+        } else if (item.type !== "MEMBERSHIP") {
+          throw new Error("Unsupported reservation type.");
+        }
+
+        await tx.orderItem.update({
+          where: { id: item.id },
+          data: {
+            status: "EXPIRED",
+            cancelledAt: now,
+          },
+        });
+      }
+
+      await tx.payment.update({
+        where: { id: payment.id },
+        data: {
+          status: "CANCELLED",
+          cancelledAt: now,
+          failureCode: "CHECKOUT_EXPIRED",
+          failureMessage: "Stripe checkout expired without payment.",
+        },
+      });
+
+      await tx.order.update({
+        where: { id: order.id },
+        data: {
+          status: "EXPIRED",
+          paymentStatus: "FAILED",
+          lastActivityAt: now,
+        },
+      });
+
+      return {
+        reused: false,
+        orderId: order.id,
+        status: "EXPIRED",
+      };
+    },
+    {
+      isolationLevel: "Serializable",
+      maxWait: 10000,
+      timeout: 60000,
+    },
+  );
+}
+
+========================================
+FILE: src/services/stripeFulfillmentService.js
+========================================
+import prisma from "../lib/prisma.js";
+
+import { verifyPaidSession } from "./stripeCheckoutContract.js";
+
+import {
+  validateOrderFulfillment,
+  fulfillPaidOrder,
+} from "./orderFulfillmentService.js";
+
+export async function fulfillStripePayment(session) {
+  if (!session || session.livemode !== false) {
+    throw new Error("Live Stripe payments are disabled.");
+  }
+
+  return prisma.$transaction(
+    async (tx) => {
+      const payment = await tx.payment.findUnique({
+        where: {
+          stripeCheckoutSessionId: session.id,
+        },
+      });
+
+      if (!payment) {
+        throw new Error("Stripe payment record not found.");
+      }
+
+      const order = await tx.order.findUniqueOrThrow({
+        where: { id: payment.orderId },
+
+        include: {
+          items: {
+            include: {
+              weeklyClassBooking: true,
+              membershipBilling: true,
+            },
+          },
+          payments: true,
+        },
+      });
+
+      const paymentIntentId = verifyPaidSession(session, order, payment);
+
+      if (
+        order.payments.length !== 1 ||
+        payment.refundedCents !== 0 ||
+        order.refundedCents !== 0 ||
+        !order.items.length ||
+        order.items.reduce((sum, item) => sum + item.totalCents, 0) !==
+          order.totalCents
+      ) {
+        throw new Error("Payment requires reconciliation.");
+      }
+
+      if (payment.status === "SUCCEEDED") {
+        if (
+          payment.stripePaymentIntentId !== paymentIntentId ||
+          order.status !== "COMPLETED" ||
+          order.paymentStatus !== "PAID" ||
+          order.paidCents !== order.totalCents ||
+          order.items.some((item) => item.status !== "FULFILLED")
+        ) {
+          throw new Error("Payment requires reconciliation.");
+        }
+
+        return {
+          reused: true,
+          order,
+          payment,
+        };
+      }
+
+      if (
+        order.status !== "PENDING" ||
+        order.paymentStatus !== "UNPAID" ||
+        order.paidCents !== 0 ||
+        payment.status !== "PENDING" ||
+        payment.isLiveMode !== false ||
+        payment.paidAt
+      ) {
+        throw new Error("Order requires payment review.");
+      }
+
+      await validateOrderFulfillment(tx, order);
+
+      const paidAt = new Date();
+
+      const updatedPayment = await tx.payment.update({
+        where: { id: payment.id },
+
+        data: {
+          status: "SUCCEEDED",
+          stripePaymentIntentId: paymentIntentId,
+
+          stripeCustomerId:
+            typeof session.customer === "string" ? session.customer : null,
+
+          paidAt,
+        },
+      });
+
+      const completedOrder = await fulfillPaidOrder(tx, order, paidAt);
+
+      return {
+        reused: false,
+        order: completedOrder,
+        payment: updatedPayment,
+      };
+    },
+    {
+      isolationLevel: "Serializable",
+      maxWait: 10000,
+      timeout: 60000,
+    },
+  );
+}
+
+========================================
+FILE: src/services/paymentService.js
+========================================
+import { createHash } from "node:crypto";
+
+import environment from "../config/env.js";
+import prisma from "../lib/prisma.js";
+
+import { CheckoutError } from "./checkoutPricingService.js";
+
+import { manualPaymentSchema } from "../validators/paymentValidator.js";
+
+import {
+  validateOrderFulfillment,
+  fulfillPaidOrder,
+} from "./orderFulfillmentService.js";
+
+const orderInclude = {
+  items: {
+    include: {
+      weeklyClassBooking: true,
+    },
+  },
+  payments: true,
+};
+
+// ==========================================
+// STAFF AUTHORIZATION
+// ==========================================
+
+const verifyStaff = async (tx, staffId) => {
+  if (!staffId) {
+    throw new CheckoutError("Authentication required.", 401, "AUTH_REQUIRED");
+  }
+
+  const staff = await tx.user.findUnique({
+    where: { id: staffId },
+
+    select: {
+      id: true,
+      role: true,
+      isActive: true,
+    },
+  });
+
+  if (!staff?.isActive || !["ADMIN", "MANAGER"].includes(staff.role)) {
+    throw new CheckoutError(
+      "Payment recording is not permitted.",
+      403,
+      "FORBIDDEN",
+    );
+  }
+
+  return staff;
+};
+
+// ==========================================
+// MANUAL PAYMENT RECORDING
+// ==========================================
+
+export const recordManualPayment = async (input, staffId) => {
+  const parsed = manualPaymentSchema.safeParse(input);
+
+  if (!parsed.success) {
+    throw new CheckoutError(
+      "Invalid payment information.",
+      400,
+      "INVALID_PAYMENT",
+    );
+  }
+
+  const data = parsed.data;
+
+  // Local tests may record synthetic payments.
+  // Production requires payments to be enabled.
+
+  if (!environment.isTest && !environment.paymentsEnabled) {
+    throw new CheckoutError(
+      "Payment recording is disabled.",
+      503,
+      "PAYMENTS_DISABLED",
+    );
+  }
+
+  const requestHash = createHash("sha256")
+    .update(
+      JSON.stringify({
+        orderId: data.orderId,
+        method: data.method,
+        amountCents: data.amountCents,
+        externalReference: data.externalReference ?? null,
+        notes: data.notes ?? null,
+      }),
+    )
+    .digest("hex");
+
+  try {
+    return await prisma.$transaction(
+      async (tx) => {
+        const staff = await verifyStaff(tx, staffId);
+
+        // ----------------------------------
+        // Duplicate payment protection
+        // ----------------------------------
+
+        const existing = await tx.payment.findUnique({
+          where: {
+            idempotencyKey: data.idempotencyKey,
+          },
+        });
+
+        if (existing) {
+          if (
+            existing.provider !== "MANUAL" ||
+            existing.metadata?.requestHash !== requestHash
+          ) {
+            throw new CheckoutError(
+              "This payment request ID has already been used.",
+              409,
+              "IDEMPOTENCY_CONFLICT",
+            );
+          }
+
+          const order = await tx.order.findUniqueOrThrow({
+            where: {
+              id: existing.orderId,
+            },
+
+            include: orderInclude,
+          });
+
+          return {
+            payment: existing,
+            order,
+            reused: true,
+          };
+        }
+
+        // ----------------------------------
+        // Load and validate order
+        // ----------------------------------
+
+        const order = await tx.order.findUnique({
+          where: {
+            id: data.orderId,
+          },
+
+          include: orderInclude,
+        });
+
+        if (!order) {
+          throw new CheckoutError("Order not found.", 404, "ORDER_NOT_FOUND");
+        }
+
+        if (
+          order.status !== "PENDING" ||
+          order.paymentStatus !== "UNPAID" ||
+          order.paymentMethod !== "PAY_AT_STUDIO" ||
+          order.paidCents !== 0 ||
+          order.refundedCents !== 0 ||
+          order.payments.length !== 0
+        ) {
+          throw new CheckoutError(
+            "This order cannot accept a manual payment.",
+            409,
+            "ORDER_NOT_PAYABLE",
+          );
+        }
+
+        if (order.currency !== "USD" || data.amountCents !== order.totalCents) {
+          throw new CheckoutError(
+            "The payment must match the full order balance.",
+            409,
+            "INVALID_PAYMENT_AMOUNT",
+          );
+        }
+
+        // ----------------------------------
+        // Prevent reuse of external references
+        // ----------------------------------
+
+        if (data.externalReference) {
+          const duplicate = await tx.payment.findFirst({
+            where: {
+              provider: "MANUAL",
+              method: data.method,
+              externalReference: data.externalReference,
+              status: "SUCCEEDED",
+            },
+          });
+
+          if (duplicate) {
+            throw new CheckoutError(
+              "This payment reference has already been recorded.",
+              409,
+              "DUPLICATE_PAYMENT_REFERENCE",
+            );
+          }
+        }
+
+        await validateOrderFulfillment(tx, order);
+
+        const paidAt = new Date();
+
+        // ----------------------------------
+        // Record received payment
+        // ----------------------------------
+
+        const payment = await tx.payment.create({
+          data: {
+            orderId: order.id,
+
+            provider: "MANUAL",
+            method: data.method,
+            status: "SUCCEEDED",
+
+            currency: order.currency,
+            amountCents: data.amountCents,
+            refundedCents: 0,
+
+            idempotencyKey: data.idempotencyKey,
+
+            externalReference: data.externalReference ?? null,
+
+            recordedById: staff.id,
+
+            isLiveMode: !environment.isTest,
+
+            paidAt,
+
+            metadata: {
+              requestHash,
+              isTest: environment.isTest,
+              notes: data.notes ?? null,
+            },
+          },
+        });
+
+        // ----------------------------------
+        // Synchronize all reservations
+        // ----------------------------------
+
+        const completedOrder = await fulfillPaidOrder(tx, order, paidAt);
+
+        return {
+          payment,
+          order: completedOrder,
+          reused: false,
+        };
+      },
+
+      {
+        isolationLevel: "Serializable",
+        maxWait: 10000,
+        timeout: 60000,
+      },
+    );
+  } catch (error) {
+    if (error.code === "P2034" || error.code === "P2002") {
+      throw new CheckoutError(
+        "Payment processing conflict. Retry with the same request ID.",
+        409,
+        "PAYMENT_CONFLICT",
+      );
+    }
+
+    throw error;
+  }
+};
+
+========================================
+FILE: ../client/src/api/checkoutApi.js
+========================================
+import api from "./axios";
+
+export async function quoteCart(items) {
+  const { data } = await api.post("/checkout/quote", { items });
+
+  return data.quote;
+}
+
+export async function createOrder(payload) {
+  const { data } = await api.post("/checkout", payload);
+
+  return data.order;
+}
+
+export async function startStripeCheckout(orderId) {
+  const { data } = await api.post("/payments/stripe/session", { orderId });
+
+  const url = new URL(data.checkoutUrl);
+
+  if (url.protocol !== "https:" || url.hostname !== "checkout.stripe.com") {
+    throw new Error("Invalid payment URL.");
+  }
+
+  return data;
+}
+
+export async function verifyStripePayment(sessionId) {
+  const { data } = await api.post("/payments/stripe/verify", { sessionId });
+
+  return data;
+}
+
+export function errorMessage(error) {
+  return (
+    error.response?.data?.message ||
+    error.message ||
+    "Something went wrong. Please try again."
+  );
+}
+
+========================================
+FILE: ../client/src/context/CartContext.jsx
+========================================
+import { createContext, useContext, useState, useEffect } from "react";
+
+const ATTEMPT_STORAGE_KEY = "fds-checkout-attempt-v1";
+
+function loadCheckoutAttempt() {
+  try {
+    const raw = sessionStorage.getItem(ATTEMPT_STORAGE_KEY);
+
+    if (!raw) return null;
+
+    const attempt = JSON.parse(raw);
+
+    if (
+      !attempt?.payload?.idempotencyKey ||
+      !Array.isArray(attempt.payload.items)
+    ) {
+      return null;
+    }
+
+    return attempt;
+  } catch {
+    return null;
+  }
+}
+
+function saveCheckoutAttempt(attempt) {
+  if (attempt) {
+    sessionStorage.setItem(ATTEMPT_STORAGE_KEY, JSON.stringify(attempt));
+  } else {
+    sessionStorage.removeItem(ATTEMPT_STORAGE_KEY);
+  }
+}
+const Context = createContext(null);
+export const itemKey = (i) =>
+  [i.type, i.productId, i.serviceDate || ""].join(":");
+export function CartProvider({ children }) {
+  const [items, setItems] = useState(() => {
+    try {
+      const v = JSON.parse(sessionStorage.getItem("fds-cart-v1") || "[]");
+      return Array.isArray(v) && v.length <= 10 ? v : [];
+    } catch {
+      return [];
+    }
+  });
+  useEffect(() => {
+    try {
+      sessionStorage.setItem("fds-cart-v1", JSON.stringify(items));
+    } catch {}
+  }, [items]);
+  const [attempt, updateAttempt] = useState(loadCheckoutAttempt);
+
+  const setAttempt = (nextAttempt) => {
+    saveCheckoutAttempt(nextAttempt);
+    updateAttempt(nextAttempt);
+  };
+  const add = (next) => {
+    if (attempt)
+      throw Error("Resolve the pending checkout before changing your cart.");
+    const merged = [
+      ...new Map([...items, ...next].map((i) => [itemKey(i), i])).values(),
+    ];
+    if (
+      merged.length > 10 ||
+      (merged.some((i) => i.type === "MEMBERSHIP") && merged.length !== 1)
+    )
+      throw Error(
+        "Memberships must be purchased separately; maximum 10 classes.",
+      );
+    setItems(merged);
+  };
+  const remove = (key) => {
+    if (!attempt) setItems((old) => old.filter((i) => itemKey(i) !== key));
+  };
+  const complete = () => {
+    setItems([]);
+    setAttempt(null);
+  };
+  return (
+    <Context.Provider
+      value={{ items, add, remove, complete, attempt, setAttempt }}
+    >
+      {children}
+    </Context.Provider>
+  );
+}
+export const useCart = () => useContext(Context);
+
+========================================
+FILE: ../client/src/api/axios.js
+========================================
+export { default } from "./api.js";
+

@@ -7,6 +7,32 @@ import { fileURLToPath } from "node:url";
 
 const isTest = process.env.NODE_ENV === "test";
 
+const stripeSandbox =
+  process.env.FDS_STRIPE_SANDBOX === "true";
+
+if (stripeSandbox && !isTest) {
+  throw new Error("Stripe sandbox requires local test mode.");
+}
+
+const sandboxKey = stripeSandbox
+  ? process.env.FDS_SANDBOX_STRIPE_KEY?.trim()
+  : undefined;
+
+const sandboxWebhook = stripeSandbox
+  ? process.env.FDS_SANDBOX_WEBHOOK_SECRET?.trim()
+  : undefined;
+
+delete process.env.FDS_SANDBOX_STRIPE_KEY;
+delete process.env.FDS_SANDBOX_WEBHOOK_SECRET;
+
+if (
+  stripeSandbox &&
+  (!sandboxKey?.startsWith("sk_test_") ||
+   !sandboxWebhook?.startsWith("whsec_"))
+) {
+  throw new Error("Valid Stripe sandbox credentials are required.");
+}
+
 const envFile = isTest ? ".env.test" : ".env";
 
 const envPath = fileURLToPath(new URL(`../../${envFile}`, import.meta.url));
@@ -132,9 +158,14 @@ if (isTest) {
 
   process.env.NOTIFICATION_WORKER_ENABLED = "false";
 
-  process.env.STRIPE_ENABLED = "false";
+  process.env.STRIPE_ENABLED = String(stripeSandbox);
 
-  process.env.PAYMENTS_ENABLED = "false";
+  process.env.PAYMENTS_ENABLED = String(stripeSandbox);
+
+  if (stripeSandbox) {
+    process.env.STRIPE_SECRET_KEY = sandboxKey;
+    process.env.STRIPE_WEBHOOK_SECRET = sandboxWebhook;
+  }
 
   console.log("[Environment] LOCAL TEST MODE");
   console.log("[Database] Local PostgreSQL");
@@ -142,8 +173,8 @@ if (isTest) {
   console.log("[SMS] Disabled");
   console.log("[AI] Disabled");
   console.log("[Notification Worker] Disabled");
-  console.log("[Stripe] Disabled");
-  console.log("[Payments] Disabled");
+  console.log("[Stripe]", stripeSandbox ? "SANDBOX ONLY" : "Disabled");
+  console.log("[Payments]", stripeSandbox ? "SANDBOX ONLY" : "Disabled");
 } else {
   console.log("[Environment] Default configuration");
 }
@@ -166,6 +197,7 @@ export const environment = Object.freeze({
   nodeEnv: process.env.NODE_ENV || "development",
 
   isTest,
+  stripeSandbox,
 
   isProduction: !isTest && process.env.NODE_ENV === "production",
 
@@ -182,9 +214,9 @@ export const environment = Object.freeze({
   notificationWorkerEnabled:
     !isTest && process.env.NOTIFICATION_WORKER_ENABLED === "true",
 
-  stripeEnabled: !isTest && process.env.STRIPE_ENABLED === "true",
+  stripeEnabled: stripeSandbox,
 
-  paymentsEnabled: !isTest && process.env.PAYMENTS_ENABLED === "true",
+  paymentsEnabled: isTest ? stripeSandbox : process.env.PAYMENTS_ENABLED === "true",
 });
 
 export default environment;
