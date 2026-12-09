@@ -55,6 +55,13 @@ export const prepareStripeSession = async (orderId, userId) => {
         throw new Error("Existing payments require reconciliation.");
       }
 
+      // Bound creation retries to well inside Stripe's idempotency retention.
+      if (!order.payments[0]?.stripeCheckoutSessionId &&
+          Date.now() - order.createdAt.getTime() > 15 * 60_000) {
+        throw new Error("Checkout creation window closed; recover or cancel the order.");
+      }
+      // Serialize against cancellation of an order without a payment.
+      await tx.order.update({where:{id:order.id},data:{lastActivityAt:new Date()}});
       const idempotencyKey = `fds-stripe-${order.id}`;
 
       const payment = await tx.payment.upsert({
@@ -98,6 +105,7 @@ export const prepareStripeSession = async (orderId, userId) => {
     : await createStripeCheckoutSession(order);
 
   if (
+    session.mode !== "payment" ||
     session.livemode !== false ||
     session.client_reference_id !== order.id ||
     session.metadata?.orderId !== order.id ||

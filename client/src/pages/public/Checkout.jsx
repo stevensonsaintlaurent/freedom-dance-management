@@ -8,6 +8,7 @@ import {
   quoteCart,
   createOrder,
   startStripeCheckout,
+  recoverOnlineOrder,
   errorMessage,
 } from "../../api/checkoutApi";
 
@@ -115,6 +116,7 @@ export default function Checkout() {
 
     try {
       const order = await createOrder(payload);
+      if (["EXPIRED","CANCELLED"].includes(order.status)) {setAttempt(null);setError("Previous order closed. Review your cart and try again.");return;}
       setAttempt({
         payload,
         owner: user?.id || null,
@@ -126,7 +128,12 @@ export default function Checkout() {
         payload.paymentMethod === "ONLINE" &&
         order.paymentStatus !== "PAID"
       ) {
-        const checkout = await startStripeCheckout(order.id);
+        const checkout = await recoverOnlineOrder(order.id,"resume");
+        if (checkout.order) {
+          if (["EXPIRED","CANCELLED"].includes(checkout.order.status)) {setAttempt(null);setError("Previous order closed. Try again.");return;}
+          if (checkout.confirmed || checkout.order.paymentStatus === "PAID") {complete();navigate("/checkout/success",{replace:true,state:{order:checkout.order}});return;}
+          throw new Error("Payment requires review.");
+        }
 
         window.location.assign(checkout.checkoutUrl);
         return;
@@ -141,8 +148,20 @@ export default function Checkout() {
     } catch (err) {
       setError(errorMessage(err));
 
-      // Preserve the original attempt for safe retries.
-      // Do not generate another order automatically.
+      // Release a definitively rejected duplicate booking.
+      // Preserve uncertain payment attempts for reconciliation.
+      if (
+        err.response?.status === 409 &&
+        err.response?.data?.code === "ALREADY_BOOKED" &&
+        !attempt?.orderId
+      ) {
+        setAttempt(null);
+        setError(
+          "You already have a reservation for this class. " +
+          "View your bookings or return to your cart " +
+          "and select another class."
+        );
+      }
     } finally {
       lock.current = false;
       setBusy(false);
@@ -151,7 +170,8 @@ export default function Checkout() {
 
   return (
     <Shell title="Checkout">
-      <Link to="/cart">Back to cart</Link>
+      <Link to="/cart">Back to cart</Link> {user && <Link to="/dancer/bookings">Recover pending orders</Link>}
+      {attempt?.orderId && attempt.owner === user?.id && selectedMethod === "ONLINE" && <button type="button" disabled={busy} className={button} onClick={async()=>{if(lock.current||!window.confirm("Cancel unpaid checkout?"))return;lock.current=true;setBusy(true);try{const r=await recoverOnlineOrder(attempt.orderId,"cancel");if(["EXPIRED","CANCELLED"].includes(r.order?.status)){setAttempt(null);setError("Checkout closed. You may try again.");}else if(r.confirmed||r.order?.paymentStatus==="PAID"){complete();navigate("/checkout/success",{state:{order:r.order}});}else setError("Payment requires review.");}catch(e){setError(errorMessage(e));}finally{lock.current=false;setBusy(false);}}}>Cancel unpaid checkout</button>}
 
       <ErrorText message={error} />
 

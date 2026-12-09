@@ -372,6 +372,7 @@ export const createCheckoutOrder = async (input, userId = null) => {
               "ACCOUNT_MISMATCH",
             );
         }
+        if (request.paymentMethod === "ONLINE" && await tx.order.findFirst({where:{userId,paymentMethod:"ONLINE",status:"PENDING"},select:{id:true}})) throw new CheckoutError("Recover your pending online order from your dashboard first.",409,"PENDING_ONLINE_ORDER");
         const quote = await calculateCheckoutQuote(request.items, tx);
 
         // ----------------------------------

@@ -22,20 +22,29 @@ export async function applyExpiredSession(session, sessionId) {
     throw new Error("Session requires payment reconciliation.");
   }
 
+  return expireReservation(session, sessionId);
+}
+
+export async function expireUnstartedOrder(orderId, userId) {
+  if (!userId) throw new Error("Authentication required.");
+  return expireReservation(null, null, orderId, userId);
+}
+
+async function expireReservation(session, sessionId, orderId, userId) {
   return prisma.$transaction(
     async (tx) => {
-      const payment = await tx.payment.findUnique({
+      const payment = session ? await tx.payment.findUnique({
         where: {
           stripeCheckoutSessionId: sessionId,
         },
-      });
+      }) : null;
 
-      if (!payment) {
+      if (session && !payment) {
         throw new Error("Payment record not found.");
       }
 
       const order = await tx.order.findUniqueOrThrow({
-        where: { id: payment.orderId },
+        where: { id: payment?.orderId ?? orderId },
         include: {
           payments: true,
           items: {
@@ -46,7 +55,8 @@ export async function applyExpiredSession(session, sessionId) {
         },
       });
 
-      if (
+      if (!session && (order.userId !== userId || order.paymentMethod !== "ONLINE" || order.payments.length !== 0)) throw new Error("Order requires reconciliation.");
+      if (session && (
         payment.provider !== "STRIPE" ||
         payment.isLiveMode !== false ||
         payment.currency !== "USD" ||
@@ -57,11 +67,11 @@ export async function applyExpiredSession(session, sessionId) {
         session.currency !== "usd" ||
         session.amount_total !== order.totalCents ||
         payment.amountCents !== order.totalCents
-      ) {
+      )) {
         throw new Error("Payment contract mismatch.");
       }
 
-      if (order.status === "EXPIRED" && payment.status === "CANCELLED") {
+      if (order.status === "EXPIRED" && (!payment || payment.status === "CANCELLED")) {
         return {
           reused: true,
           orderId: order.id,
@@ -74,11 +84,11 @@ export async function applyExpiredSession(session, sessionId) {
         order.paymentStatus !== "UNPAID" ||
         order.paidCents !== 0 ||
         order.refundedCents !== 0 ||
-        payment.status !== "PENDING" ||
+        (payment && (payment.status !== "PENDING" ||
         payment.refundedCents !== 0 ||
         payment.paidAt ||
         payment.stripePaymentIntentId ||
-        order.payments.length !== 1 ||
+        order.payments.length !== 1)) ||
         !order.items.length
       ) {
         throw new Error("Order requires manual review.");
@@ -134,7 +144,7 @@ export async function applyExpiredSession(session, sessionId) {
         });
       }
 
-      await tx.payment.update({
+      if (payment) await tx.payment.update({
         where: { id: payment.id },
         data: {
           status: "CANCELLED",
