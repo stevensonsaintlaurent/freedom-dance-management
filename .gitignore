@@ -52,3 +52,10 @@ Thumbs.db
 tmp/
 temp/
 *.tmp
+# Temporary exports and backups
+/freedom-source-review/
+/freedom-source-review.zip
+*.zip
+*.debug-backup
+*.g5-*-backup
+*.bak

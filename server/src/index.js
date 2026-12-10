@@ -140,11 +140,12 @@ app.use("/api/operating-hours", operatingHoursRoutes);
 app.use("/api/checkout", checkoutRoutes);
 app.use("/api/orders", orderRoutes);
 app.use("/api/customer", customerRoutes);
+app.use("/api/payments/stripe", stripeCheckoutRoutes);
 app.use("/api/payments", paymentRoutes);
 app.use("/api/membership-plans", membershipPlanRoutes);
 app.use("/api/memberships", membershipRoutes);
 
-app.use("/api/payments/stripe", stripeCheckoutRoutes);
+
 
 // ==========================================
 // EVENT MANAGEMENT
@@ -371,3 +372,4 @@ try {
 
   await shutdown("Startup failure", 1);
 }
+

@@ -60,6 +60,7 @@ export default function Checkout() {
   useEffect(() => {
     let live = true;
 
+    setQuote(null);
     if (items.length && !attempt) {
       quoteCart(items)
         .then((result) => {
@@ -109,13 +110,16 @@ export default function Checkout() {
     };
 
     setAttempt({
+      ...attempt,
       payload,
       owner: user?.id || null,
       quote: attempt?.quote || quote,
     });
 
+    let orderKnown = !!attempt?.orderId;
     try {
       const order = await createOrder(payload);
+      orderKnown = true;
       if (["EXPIRED","CANCELLED"].includes(order.status)) {setAttempt(null);setError("Previous order closed. Review your cart and try again.");return;}
       setAttempt({
         payload,
@@ -153,7 +157,7 @@ export default function Checkout() {
       if (
         err.response?.status === 409 &&
         err.response?.data?.code === "ALREADY_BOOKED" &&
-        !attempt?.orderId
+        !orderKnown
       ) {
         setAttempt(null);
         setError(
@@ -182,7 +186,9 @@ export default function Checkout() {
         </div>
       )}
 
-      {!items.length ? (
+      {attempt && !isLoading && attempt.owner !== (user?.id || null) ? (
+        <p>Pending checkout belongs to another account. Sign in as the original customer to resolve it. <Link to="/login" state={{from:"/checkout"}}>Sign in</Link></p>
+      ) : !items.length && !attempt ? (
         <p>Your cart is empty.</p>
       ) : isLoading ? (
         <p>Checking account...</p>
@@ -205,6 +211,7 @@ export default function Checkout() {
           />
 
           <OrderSummary quote={attempt?.quote || quote} />
+          <section className="space-y-2"><h2>Selected class dates</h2>{(attempt?.payload.items||items).map((item,n)=>item.serviceDate&&<p key={n}>{(attempt?.quote||quote)?.items?.[n]?.title||"Class"}: {item.serviceDate}</p>)}</section>
 
           <fieldset
             disabled={busy || !!attempt}

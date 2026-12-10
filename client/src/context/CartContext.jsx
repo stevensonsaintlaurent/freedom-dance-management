@@ -71,13 +71,16 @@ export function CartProvider({ children }) {
   const remove = (key) => {
     if (!attempt) setItems((old) => old.filter((i) => itemKey(i) !== key));
   };
+  const clear = () => {
+    if (!attempt) setItems([]);
+  };
   const complete = () => {
     setItems([]);
     setAttempt(null);
   };
   return (
     <Context.Provider
-      value={{ items, add, remove, complete, attempt, setAttempt }}
+      value={{ items, add, remove, clear, complete, attempt, setAttempt }}
     >
       {children}
     </Context.Provider>

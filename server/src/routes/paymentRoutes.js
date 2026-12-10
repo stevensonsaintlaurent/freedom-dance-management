@@ -6,8 +6,11 @@ import { requireAuth, requireRole } from "../middleware/authMiddleware.js";
 
 const router = Router();
 
-router.use(requireAuth, requireRole("ADMIN", "MANAGER"));
-
-router.post("/manual", createManualPayment);
+router.post(
+  "/manual",
+  requireAuth,
+  requireRole("ADMIN", "MANAGER"),
+  createManualPayment,
+);
 
 export default router;

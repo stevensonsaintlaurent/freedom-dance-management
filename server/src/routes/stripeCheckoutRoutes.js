@@ -14,7 +14,17 @@ router.get("/pending",requireAuth,async(req,res)=>{
 router.post("/recover",requireAuth,async(req,res)=>{
   const {orderId,action}=req.body??{};
   if(typeof orderId!=="string" || !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(orderId) || !["resume","cancel"].includes(action)) return res.status(400).json({message:"Invalid recovery request."});
-  try {res.json(await recoverOrder(orderId,req.user?.id ?? req.user?.userId,action));} catch {res.status(409).json({message:"Payment requires reconciliation. Retry or contact the studio; do not create another order."});}
+  try {res.json(await recoverOrder(orderId,req.user?.id ?? req.user?.userId,action));} catch (error) {
+    console.error("[Stripe Recovery Error]", {
+        name: error.name,
+        code: error.code,
+        type: error.type,
+        message: String(error.message || "").replace(/(?:sk|rk)_(?:test|live)_[A-Za-z0-9_]+|whsec_[A-Za-z0-9_]+/g, "[REDACTED]")
+    });
+    res.status(409).json({
+        message: "Payment requires reconciliation. Retry or contact the studio; do not create another order."
+    });
+}
 });
 
 router.post("/session", requireAuth, startStripeCheckout);
@@ -22,3 +32,4 @@ router.post("/session", requireAuth, startStripeCheckout);
 router.post("/verify", requireAuth, verifyCheckoutPayment);
 
 export default router;
+

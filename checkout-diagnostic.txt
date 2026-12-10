@@ -1,0 +1,525 @@
+===== SERVER HEALTH =====
+{
+  "success": true,
+  "message": "Freedom Dance Studio API is running!",
+  "environment": "test",
+  "databaseVerified": true,
+  "stripeSandbox": true,
+  "emailEnabled": false,
+  "smsEnabled": false,
+  "aiEnabled": false,
+  "stripeEnabled": true,
+  "paymentsEnabled": true,
+  "notificationWorkerEnabled": false
+}
+===== PAYMENT ROUTES =====
+import { Router } from "express";
+
+import { createManualPayment } from "../controllers/paymentController.js";
+
+import { requireAuth, requireRole } from "../middleware/authMiddleware.js";
+
+const router = Router();
+
+router.post(
+  "/manual",
+  requireAuth,
+  requireRole("ADMIN", "MANAGER"),
+  createManualPayment,
+);
+
+export default router;
+===== STRIPE ROUTES =====
+import express from "express";
+
+import { requireAuth } from "../middleware/authMiddleware.js";
+
+import { startStripeCheckout } from "../controllers/stripeCheckoutController.js";
+
+import { verifyCheckoutPayment } from "../controllers/stripeRecoveryController.js";
+
+import {listOnlineOrders,recoverOrder} from "../services/stripeLifecycleService.js";
+const router = express.Router();
+router.get("/pending",requireAuth,async(req,res)=>{
+  try {res.json({orders:await listOnlineOrders(req.user?.id ?? req.user?.userId)});} catch {res.status(409).json({message:"Unable to load pending orders."});}
+});
+router.post("/recover",requireAuth,async(req,res)=>{
+  const {orderId,action}=req.body??{};
+  if(typeof orderId!=="string" || !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(orderId) || !["resume","cancel"].includes(action)) return res.status(400).json({message:"Invalid recovery request."});
+  try {res.json(await recoverOrder(orderId,req.user?.id ?? req.user?.userId,action));} catch {res.status(409).json({message:"Payment requires reconciliation. Retry or contact the studio; do not create another order."});}
+});
+
+router.post("/session", requireAuth, startStripeCheckout);
+
+router.post("/verify", requireAuth, verifyCheckoutPayment);
+
+export default router;
+===== SERVER CONFIGURATION =====
+import environment from "./config/env.js";
+
+import express from "express";
+import cors from "cors";
+import cookieParser from "cookie-parser";
+
+import prisma, { verifyTestDatabase } from "./lib/prisma.js";
+
+// ==========================================
+// ROUTES
+// ==========================================
+
+import authRoutes from "./routes/authRoutes.js";
+import userRoutes from "./routes/userRoutes.js";
+import classRoutes from "./routes/classRoutes.js";
+import staffRoutes from "./routes/staffRoutes.js";
+import weeklyClassRoutes from "./routes/weeklyClassRoutes.js";
+import weeklyBookingRoutes from "./routes/weeklyBookingRoutes.js";
+import cancellationRoutes from "./routes/cancellationRoutes.js";
+import attendanceRoutes from "./routes/attendanceRoutes.js";
+import roomRoutes from "./routes/roomRoutes.js";
+import rentalCategoryRoutes from "./routes/rentalCategoryRoutes.js";
+import rentalPricingRoutes from "./routes/rentalPricingRoutes.js";
+import availabilityRoutes from "./routes/availabilityRoutes.js";
+import operatingHoursRoutes from "./routes/operatingHoursRoutes.js";
+import notificationRoutes from "./routes/notificationRoutes.js";
+import notificationPreferenceRoutes from "./routes/notificationPreferenceRoutes.js";
+import eventRoutes from "./routes/eventRoutes.js";
+import checkoutRoutes from "./routes/checkoutRoutes.js";
+import customerRoutes from "./routes/customerRoutes.js";
+import orderRoutes from "./routes/orderRoutes.js";
+import paymentRoutes from "./routes/paymentRoutes.js";
+import membershipPlanRoutes from "./routes/membershipPlanRoutes.js";
+import membershipRoutes from "./routes/membershipRoutes.js";
+import stripeWebhookRoutes from "./routes/stripeWebhookRoutes.js";
+import stripeCheckoutRoutes from "./routes/stripeCheckoutRoutes.js";
+// ==========================================
+// MIDDLEWARE
+// ==========================================
+
+import { errorMiddleware } from "./middleware/errorMiddleware.js";
+
+// ==========================================
+// BACKGROUND WORKERS
+// ==========================================
+
+import {
+  startNotificationWorker,
+  stopNotificationWorker,
+} from "./jobs/notificationWorker.js";
+
+// ==========================================
+// APPLICATION CONFIGURATION
+// ==========================================
+
+const app = express();
+
+const PORT = environment.port;
+const CLIENT_URL = environment.clientUrl;
+
+let server = null;
+let shuttingDown = false;
+let testDatabaseVerified = false;
+
+if (environment.isProduction) {
+  app.set("trust proxy", 1);
+}
+
+app.use(
+  cors({
+    origin: CLIENT_URL,
+    credentials: true,
+  }),
+);
+
+app.use("/api/payments/stripe/webhook", stripeWebhookRoutes);
+
+app.use(express.json({ limit: "20kb" }));
+app.use(cookieParser());
+
+// ==========================================
+// PUBLIC ENDPOINTS
+// ==========================================
+
+app.get("/", (req, res) => {
+  res.json({
+    success: true,
+    message: "Welcome to Freedom Dance Studio API",
+  });
+});
+
+app.get("/api/health", (req, res) => {
+  res.json({
+    success: true,
+    message: "Freedom Dance Studio API is running!",
+
+    ...(environment.isTest
+      ? {
+          environment: "test",
+          databaseVerified: testDatabaseVerified,
+          stripeSandbox: environment.stripeSandbox,
+          emailEnabled: environment.emailEnabled,
+          smsEnabled: environment.smsEnabled,
+          aiEnabled: environment.aiEnabled,
+          stripeEnabled: environment.stripeEnabled,
+          paymentsEnabled: environment.paymentsEnabled,
+          notificationWorkerEnabled: environment.notificationWorkerEnabled,
+        }
+      : {}),
+  });
+});
+
+// ==========================================
+// AUTHENTICATION AND USERS
+// ==========================================
+
+app.use("/api/auth", authRoutes);
+app.use("/api/users", userRoutes);
+app.use("/api/staff", staffRoutes);
+
+// ==========================================
+// DANCE CLASS MANAGEMENT
+// ==========================================
+
+app.use("/api/classes", classRoutes);
+app.use("/api/weekly-classes", weeklyClassRoutes);
+app.use("/api/weekly-bookings", weeklyBookingRoutes);
+app.use("/api/cancellations", cancellationRoutes);
+app.use("/api/attendance", attendanceRoutes);
+
+// ==========================================
+// STUDIO RENTAL MANAGEMENT
+// ==========================================
+
+app.use("/api/rooms", roomRoutes);
+app.use("/api/rental-categories", rentalCategoryRoutes);
+app.use("/api/rental-pricing", rentalPricingRoutes);
+app.use("/api/availability", availabilityRoutes);
+app.use("/api/operating-hours", operatingHoursRoutes);
+app.use("/api/checkout", checkoutRoutes);
+app.use("/api/orders", orderRoutes);
+app.use("/api/customer", customerRoutes);
+app.use("/api/payments", paymentRoutes);
+app.use("/api/membership-plans", membershipPlanRoutes);
+app.use("/api/memberships", membershipRoutes);
+
+app.use("/api/payments/stripe", stripeCheckoutRoutes);
+
+// ==========================================
+// EVENT MANAGEMENT
+// ==========================================
+
+app.use("/api/events", eventRoutes);
+
+// ==========================================
+// NOTIFICATION MANAGEMENT
+// ==========================================
+
+app.use("/api/notifications", notificationRoutes);
+
+app.use("/api/notification-preferences", notificationPreferenceRoutes);
+
+// ==========================================
+// ERROR HANDLING
+// ==========================================
+
+app.use((req, res) => {
+  res.status(404).json({
+    success: false,
+    message: "Route not found",
+  });
+});
+
+app.use(errorMiddleware);
+
+// ==========================================
+// VERIFY TEST ENVIRONMENT SAFETY
+// ==========================================
+
+async function verifyStartupSafety() {
+  if (!environment.isTest) {
+    return;
+  }
+
+  console.log("\n==========================================");
+  console.log("LOCAL TEST STARTUP SAFETY CHECK");
+  console.log("==========================================");
+
+  if (PORT !== 5001) {
+    throw new Error("Invalid local test server port.");
+  }
+
+  if (CLIENT_URL !== "http://localhost:5173") {
+    throw new Error("Invalid local test client URL.");
+  }
+
+  const externalServices = {
+    email: environment.emailEnabled,
+    sms: environment.smsEnabled,
+    ai: environment.aiEnabled,
+    stripe: environment.stripeEnabled,
+    payments: environment.paymentsEnabled,
+    notificationWorker: environment.notificationWorkerEnabled,
+  };
+
+  for (const [service, enabled] of Object.entries(externalServices)) {
+    const expected =
+      ["stripe", "payments"].includes(service)
+        ? environment.stripeSandbox
+        : false;
+
+    if (enabled !== expected) {
+      throw new Error(`Unsafe test configuration: ${service} is not disabled.`);
+    }
+
+    console.log(`[PASS] ${service}: ${expected ? "sandbox only" : "disabled"}`);
+  }
+
+  const externalFlags = [
+    "EMAIL_ENABLED",
+    "SMS_ENABLED",
+    "AI_ENABLED",
+    "STRIPE_ENABLED",
+    "PAYMENTS_ENABLED",
+    "NOTIFICATION_WORKER_ENABLED",
+  ];
+
+  for (const flag of externalFlags) {
+    const expected =
+      ["STRIPE_ENABLED", "PAYMENTS_ENABLED"].includes(flag)
+        ? String(environment.stripeSandbox)
+        : "false";
+
+    if (process.env[flag] !== expected) {
+      throw new Error(`Unsafe environment flag: ${flag}`);
+    }
+  }
+
+  // Verify the actual PostgreSQL connection.
+
+  await verifyTestDatabase();
+
+  testDatabaseVerified = true;
+
+  console.log("[PASS] Test server port verified.");
+  console.log("[PASS] Test client URL verified.");
+  console.log("[PASS] External service flags verified.");
+  console.log("[PASS] Startup safety verification completed.");
+}
+
+// ==========================================
+// SERVER STARTUP
+// ==========================================
+
+async function startServer() {
+  // Do not accept requests until test safety
+  // verification has completed successfully.
+
+  await verifyStartupSafety();
+
+  await new Promise((resolve, reject) => {
+    const onListening = () => {
+      server.removeListener("error", reject);
+      resolve();
+    };
+
+    server = environment.isTest
+      ? app.listen(PORT, "127.0.0.1", onListening)
+      : app.listen(PORT, onListening);
+
+    server.once("error", reject);
+  });
+
+  console.log("");
+  console.log("==========================================");
+  console.log(" FREEDOM DANCE STUDIO API");
+  console.log("==========================================");
+
+  console.log(
+    ` Server: http://${environment.isTest ? "127.0.0.1" : "localhost"}:${PORT}`,
+  );
+
+  console.log(` Environment: ${environment.nodeEnv}`);
+  console.log(` Client: ${CLIENT_URL}`);
+
+  if (environment.isTest) {
+    console.log(" Database: Local PostgreSQL");
+    console.log(" Database verified: YES");
+    console.log(" External services:", environment.stripeSandbox ? "STRIPE SANDBOX ONLY" : "DISABLED");
+  }
+
+  console.log("==========================================");
+  console.log("");
+
+  if (environment.isTest) {
+    console.log("[Notification Worker] Disabled in test mode");
+  } else {
+    startNotificationWorker();
+  }
+}
+
+// ==========================================
+// GRACEFUL SHUTDOWN
+// ==========================================
+
+async function shutdown(signal, exitCode = 0) {
+  if (shuttingDown) {
+    return;
+  }
+
+  shuttingDown = true;
+
+  console.log(`\n${signal}: shutting down...`);
+
+  const forceShutdown = setTimeout(() => {
+    console.error("Graceful shutdown timed out.");
+    process.exit(1);
+  }, 30000);
+
+  try {
+    await Promise.all([
+      stopNotificationWorker(),
+
+      new Promise((resolve, reject) => {
+        if (!server || !server.listening) {
+          resolve();
+          return;
+        }
+
+        server.close((error) => {
+          if (error) {
+            reject(error);
+          } else {
+            resolve();
+          }
+        });
+      }),
+    ]);
+
+    await prisma.$disconnect();
+
+    clearTimeout(forceShutdown);
+
+    console.log("Server shut down successfully.");
+
+    process.exit(exitCode);
+  } catch (error) {
+    clearTimeout(forceShutdown);
+
+    console.error("Shutdown error:", error.message);
+
+    process.exit(1);
+  }
+}
+
+// ==========================================
+// INITIALIZE APPLICATION
+// ==========================================
+
+try {
+  await startServer();
+
+  process.on("SIGINT", () => shutdown("SIGINT"));
+  process.on("SIGTERM", () => shutdown("SIGTERM"));
+} catch (error) {
+  console.error(
+    "[STARTUP FAILED]",
+    error.code || "STARTUP_ERROR",
+    error.message,
+  );
+
+  await shutdown("Startup failure", 1);
+}
+===== AUTH MIDDLEWARE =====
+import { COOKIE_NAME } from "../lib/session.js";
+import { getSessionUserService } from "../services/authService.js";
+
+export const requireAuth = async (req, res, next) => {
+  try {
+    const token = req.cookies?.[COOKIE_NAME];
+
+    const user = await getSessionUserService(token);
+
+    if (!user) {
+      return res.status(401).json({
+        success: false,
+        message: "Authentication required",
+      });
+    }
+
+    req.user = user;
+
+    next();
+  } catch (error) {
+    next(error);
+  }
+};
+
+export const requireRole = (...allowedRoles) => {
+  return (req, res, next) => {
+    if (!req.user) {
+      return res.status(401).json({
+        success: false,
+        message: "Authentication required",
+      });
+    }
+
+    if (!allowedRoles.includes(req.user.role)) {
+      return res.status(403).json({
+        success: false,
+        message: "You do not have permission",
+      });
+    }
+
+    next();
+  };
+};
+===== PERMISSION CHECKS =====
+
+src\routes\attendanceRoutes.js:8:import { requireAuth, requireRole } from "../middleware/authMiddleware.js";
+src\routes\attendanceRoutes.js:22:  requireRole("INSTRUCTOR", "MANAGER", "ADMIN"),
+src\routes\attendanceRoutes.js:36:  requireRole("INSTRUCTOR", "MANAGER", "ADMIN"),
+src\routes\availabilityRoutes.js:9:import { requireAuth, requireRole } from "../middleware/authMiddleware.js";
+src\routes\availabilityRoutes.js:28:  requireRole("MANAGER", "ADMIN"),
+src\routes\cancellationRoutes.js:10:import { requireAuth, requireRole } from "../middleware/authMiddleware.js";
+src\routes\cancellationRoutes.js:24:router.use(requireAuth, requireRole("MANAGER", "ADMIN"));
+src\routes\classRoutes.js:9:import { requireAuth, requireRole } from "../middleware/authMiddleware.js";
+src\routes\classRoutes.js:27:router.post("/", requireAuth, requireRole("MANAGER", "ADMIN"), createClass);
+src\routes\classRoutes.js:34:  requireRole("MANAGER", "ADMIN"),
+src\routes\customerRoutes.js:3:import {requireAuth,requireRole} from '../middleware/authMiddleware.js';
+src\routes\customerRoutes.js:5:router.use(requireAuth,requireRole('MEMBER'));
+src\routes\eventRoutes.js:18:import { requireAuth, requireRole } from "../middleware/authMiddleware.js";
+src\routes\eventRoutes.js:29:  requireRole("MANAGER", "ADMIN"),
+src\routes\eventRoutes.js:42:  requireRole("MANAGER", "ADMIN"),
+src\routes\eventRoutes.js:51:  requireRole("MANAGER", "ADMIN"),
+src\routes\eventRoutes.js:60:  requireRole("MANAGER", "ADMIN"),
+src\routes\eventRoutes.js:71:  requireRole("MANAGER", "ADMIN"),
+src\routes\eventRoutes.js:82:  requireRole("MANAGER", "ADMIN"),
+src\routes\eventRoutes.js:90:router.post("/", requireAuth, requireRole("MANAGER", "ADMIN"), createEvent);
+src\routes\membershipPlanRoutes.js:5:  requireRole,
+src\routes\membershipPlanRoutes.js:21:  requireRole("MANAGER", "ADMIN"),
+src\routes\membershipRoutes.js:5:  requireRole,
+src\routes\membershipRoutes.js:24:  requireRole("MANAGER", "ADMIN"),
+src\routes\notificationPreferenceRoutes.js:15:router.use(requireAuth);
+src\routes\notificationRoutes.js:18:router.use(requireAuth);
+src\routes\operatingHoursRoutes.js:10:import { requireAuth, requireRole } from "../middleware/authMiddleware.js";
+src\routes\operatingHoursRoutes.js:16:router.use(requireAuth, requireRole("MANAGER", "ADMIN"));
+src\routes\orderRoutes.js:9:import { requireAuth, requireRole } from "../middleware/authMiddleware.js";
+src\routes\orderRoutes.js:13:router.use(requireAuth, requireRole("MANAGER", "ADMIN"));
+src\routes\paymentRoutes.js:5:import { requireAuth, requireRole } from "../middleware/authMiddleware.js";
+src\routes\paymentRoutes.js:12:  requireRole("ADMIN", "MANAGER"),
+src\routes\rentalCategoryRoutes.js:12:import { requireAuth, requireRole } from "../middleware/authMiddleware.js";
+src\routes\rentalCategoryRoutes.js:26:router.use(requireAuth, requireRole("MANAGER", "ADMIN"));
+src\routes\rentalPricingRoutes.js:12:import { requireAuth, requireRole } from "../middleware/authMiddleware.js";
+src\routes\rentalPricingRoutes.js:26:router.use(requireAuth, requireRole("MANAGER", "ADMIN"));
+src\routes\roomRoutes.js:12:import { requireAuth, requireRole } from "../middleware/authMiddleware.js";
+src\routes\roomRoutes.js:26:router.use(requireAuth, requireRole("MANAGER", "ADMIN"));
+src\routes\staffRoutes.js:3:import { requireAuth, requireRole } from "../middleware/authMiddleware.js";
+src\routes\staffRoutes.js:18:router.use(requireAuth);
+src\routes\staffRoutes.js:21:router.use(requireRole("MANAGER", "ADMIN"));
+src\routes\weeklyBookingRoutes.js:9:import { requireAuth, requireRole } from "../middleware/authMiddleware.js";
+src\routes\weeklyBookingRoutes.js:28:  requireRole("MANAGER", "ADMIN", "INSTRUCTOR"),
+src\routes\weeklyBookingRoutes.js:36:  requireRole("MANAGER", "ADMIN"),
+src\routes\weeklyClassRoutes.js:9:import { requireAuth, requireRole } from "../middleware/authMiddleware.js";
+src\routes\weeklyClassRoutes.js:28:  requireRole("MANAGER", "ADMIN"),
+src\routes\weeklyClassRoutes.js:36:  requireRole("MANAGER", "ADMIN"),
+src\middleware\authMiddleware.js:25:export const requireRole = (...allowedRoles) => {
+
