@@ -193,6 +193,55 @@ if (!Number.isInteger(port) || port <= 0 || port > 65535) {
 // IMMUTABLE ENVIRONMENT CONFIGURATION
 // ==========================================
 
+if (process.env.NODE_ENV === "production") {
+  let client;
+  let database;
+
+  try {
+    client = new URL(process.env.CLIENT_URL);
+    database = new URL(process.env.DATABASE_URL);
+  } catch {
+    throw new Error("Invalid production configuration.");
+  }
+
+  if (
+    client.protocol !== "https:" ||
+    client.origin !== process.env.CLIENT_URL ||
+    client.username ||
+    client.password
+  ) {
+    throw new Error("CLIENT_URL must be an HTTPS origin.");
+  }
+
+  if (
+    !["postgresql:", "postgres:"].includes(database.protocol) ||
+    !database.hostname ||
+    !database.username ||
+    !database.password ||
+    database.pathname.length < 2 ||
+    /test|verify/i.test(database.pathname) ||
+    ["localhost", "127.0.0.1", "[::1]"].includes(database.hostname)
+  ) {
+    throw new Error("Invalid production database.");
+  }
+
+  // External integrations remain disabled until verified.
+  for (const flag of [
+    "EMAIL_ENABLED",
+    "SMS_ENABLED",
+    "AI_ENABLED",
+    "STRIPE_ENABLED",
+    "PAYMENTS_ENABLED",
+    "NOTIFICATION_WORKER_ENABLED"
+  ]) {
+    if (process.env[flag] === "true") {
+      throw new Error(`Production integration not approved: ${flag}`);
+    }
+    process.env[flag] = "false";
+  }
+
+  removeExternalCredentials();
+}
 export const environment = Object.freeze({
   nodeEnv: process.env.NODE_ENV || "development",
 

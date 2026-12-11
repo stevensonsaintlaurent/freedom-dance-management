@@ -167,4 +167,11 @@ export async function verifyTestDatabase() {
 // EXPORT
 // ==========================================
 
+export async function verifyDatabaseReadiness() {
+  await prisma.$queryRaw`SELECT 1`;
+  await prisma.user.findFirst({
+    select: { id: true }
+  });
+}
+
 export default prisma;

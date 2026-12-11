@@ -63,7 +63,7 @@ export const errorMiddleware = (err, req, res, next) => {
     method: req.method,
     path: req.path,
     statusCode,
-    message,
+    message: process.env.NODE_ENV === "production" ? "Request failed" : message,
     code: err.code || null,
   });
 

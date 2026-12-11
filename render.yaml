@@ -1,0 +1,43 @@
+services:
+  - type: web
+    name: freedom-dance-api
+    runtime: node
+    rootDir: server
+    buildCommand: npm ci --include=dev && npm run build
+    startCommand: npm start
+    healthCheckPath: /api/ready
+    autoDeployTrigger: off
+
+    envVars:
+      - key: NODE_VERSION
+        value: "24.18.0"
+
+      - key: NODE_ENV
+        value: production
+
+      - key: DATABASE_URL
+        sync: false
+
+      - key: CLIENT_URL
+        sync: false
+
+      - key: EMAIL_ENABLED
+        value: "false"
+
+      - key: SMS_ENABLED
+        value: "false"
+
+      - key: AI_ENABLED
+        value: "false"
+
+      - key: STRIPE_ENABLED
+        value: "false"
+
+      - key: PAYMENTS_ENABLED
+        value: "false"
+
+      - key: NOTIFICATION_WORKER_ENABLED
+        value: "false"
+
+      - key: FDS_STRIPE_SANDBOX
+        value: "false"
