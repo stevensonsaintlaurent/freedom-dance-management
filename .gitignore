@@ -59,3 +59,7 @@ temp/
 *.debug-backup
 *.g5-*-backup
 *.bak
+
+# Development diagnostics
+/G5-*-REVIEW.txt
+/checkout-diagnostic.txt
