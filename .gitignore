@@ -63,3 +63,5 @@ temp/
 # Development diagnostics
 /G5-*-REVIEW.txt
 /checkout-diagnostic.txt
+
+/deployment-review/
