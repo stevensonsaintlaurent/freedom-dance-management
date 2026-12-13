@@ -1032,6 +1032,7 @@ enum OrderPaymentStatus {
 enum OrderPaymentMethod {
   ONLINE
   PAY_AT_STUDIO
+  ZELLE
 }
 
 model Order {
@@ -2383,3 +2384,4 @@ model PrivateLessonParticipant {
   @@index([userId, status])
   @@index([attendanceMarkedById])
 }
+

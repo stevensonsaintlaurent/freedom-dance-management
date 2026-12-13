@@ -77,6 +77,7 @@ export const prepareStripeSession = async (orderId, userId) => {
           refundedCents: 0,
           idempotencyKey,
           isLiveMode: false,
+          metadata: { checkoutMode: "embedded" },
         },
 
         update: {},
@@ -102,7 +103,7 @@ export const prepareStripeSession = async (orderId, userId) => {
 
   const session = payment.stripeCheckoutSessionId
     ? await retrieveStripeCheckoutSession(payment.stripeCheckoutSessionId)
-    : await createStripeCheckoutSession(order);
+    : await createStripeCheckoutSession(order, payment.metadata?.checkoutMode === "embedded");
 
   if (
     session.mode !== "payment" ||
@@ -136,11 +137,14 @@ export const prepareStripeSession = async (orderId, userId) => {
   if (
     session.status !== "open" ||
     session.payment_status !== "unpaid" ||
-    !session.url
+    !(session.url || session.client_secret)
   ) {
     throw new Error("Stripe session is no longer payable.");
   }
 
+  if (["embedded_page", "embedded"].includes(session.ui_mode) && session.client_secret) {
+    return { orderId: order.id, sessionId: session.id, clientSecret: session.client_secret };
+  }
   const checkoutUrl = new URL(session.url);
 
   if (
@@ -157,3 +161,4 @@ export const prepareStripeSession = async (orderId, userId) => {
     checkoutUrl: checkoutUrl.href,
   };
 };
+

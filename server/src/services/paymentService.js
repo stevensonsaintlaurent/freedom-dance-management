@@ -152,7 +152,8 @@ export const recordManualPayment = async (input, staffId) => {
         if (
           order.status !== "PENDING" ||
           order.paymentStatus !== "UNPAID" ||
-          order.paymentMethod !== "PAY_AT_STUDIO" ||
+          ! ["PAY_AT_STUDIO", "ZELLE"].includes(order.paymentMethod) ||
+          (order.paymentMethod === "ZELLE" && data.method !== "ZELLE") ||
           order.paidCents !== 0 ||
           order.refundedCents !== 0 ||
           order.payments.length !== 0

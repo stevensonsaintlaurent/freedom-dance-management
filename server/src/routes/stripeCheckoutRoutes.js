@@ -22,7 +22,8 @@ router.post("/recover",requireAuth,async(req,res)=>{
         message: String(error.message || "").replace(/(?:sk|rk)_(?:test|live)_[A-Za-z0-9_]+|whsec_[A-Za-z0-9_]+/g, "[REDACTED]")
     });
     res.status(409).json({
-        message: "Payment requires reconciliation. Retry or contact the studio; do not create another order."
+        code: "STRIPE_RECOVERY_FAILED",
+        message: error.message === "Checkout creation window closed; recover or cancel the order." ? "Payment initialization window expired. Recover or cancel the existing order from your dashboard." : "Stripe payment initialization or verification failed. Your existing order is preserved. Check the server diagnostic."
     });
 }
 });
@@ -32,4 +33,3 @@ router.post("/session", requireAuth, startStripeCheckout);
 router.post("/verify", requireAuth, verifyCheckoutPayment);
 
 export default router;
-

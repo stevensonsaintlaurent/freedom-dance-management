@@ -24,11 +24,12 @@ const handleCheckoutError = (res, error) => {
     });
   }
 
-  console.error("Checkout error:", error.code || error.name);
+  console.error("Checkout error:", {code:error.code, name:error.name});
 
   return res.status(500).json({
     success: false,
-    message: "Unable to complete checkout.",
+    code: "CHECKOUT_INTERNAL_ERROR",
+    message: "Order creation failed. Retry the same request or contact the studio.",
   });
 };
 

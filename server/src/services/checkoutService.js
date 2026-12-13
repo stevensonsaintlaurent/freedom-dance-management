@@ -283,7 +283,10 @@ const createWeeklyClassItem = async (tx, order, item, request, startsAt) => {
 export const createCheckoutOrder = async (input, userId = null) => {
   const request = validateRequest(input);
 
-  // Online payments are not implemented yet.
+  // Zelle is a manually verified payment method.
+  if (request.paymentMethod === "ZELLE" && (!environment.isTest || !userId)) {
+    throw new CheckoutError("Zelle is available only to signed-in test customers for now.", 403, "ZELLE_DISABLED");
+  }
 
   if (request.paymentMethod === "ONLINE") {
     if (!userId) {

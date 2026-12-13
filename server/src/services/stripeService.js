@@ -28,10 +28,10 @@ export const getStripeClient = () => {
   return stripeClient;
 };
 
-export const createStripeCheckoutSession = async (order) => {
+export const createStripeCheckoutSession = async (order, embedded = false) => {
   const stripe = getStripeClient();
 
-  const parameters = checkoutParameters(order, environment.clientUrl);
+  const parameters = checkoutParameters(order, environment.clientUrl, embedded);
 
   return stripe.checkout.sessions.create(parameters, {
     idempotencyKey: `fds-checkout-${order.id}`,

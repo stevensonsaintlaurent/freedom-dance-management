@@ -15,6 +15,7 @@ export async function createOrder(payload) {
 export async function startStripeCheckout(orderId) {
   const { data } = await api.post("/payments/stripe/session", { orderId });
 
+  if (data.clientSecret) return data;
   const url = new URL(data.checkoutUrl);
 
   if (url.protocol !== "https:" || url.hostname !== "checkout.stripe.com") {
@@ -32,6 +33,7 @@ export async function verifyStripePayment(sessionId) {
 
 export function errorMessage(error) {
   return (
+    (error.response?.data?.errors?.length ? error.response.data.errors.map(e => `${e.field}: ${e.message}`).join("; ") : null) ||
     error.response?.data?.message ||
     error.message ||
     "Something went wrong. Please try again."

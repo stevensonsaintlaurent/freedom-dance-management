@@ -1,0 +1,503 @@
+EMBEDDED PAYMENT REVIEW
+
+========== server/src/services/stripeCheckoutContract.js ==========
+// Pure contract helpers: no network or database access.
+export function checkoutParameters(order, clientUrl) {
+  if (order.paymentMethod !== 'ONLINE' || order.status !== 'PENDING' || order.paymentStatus !== 'UNPAID' || order.paidCents !== 0 || order.refundedCents !== 0 || order.currency !== 'USD' || !Number.isSafeInteger(order.totalCents) || order.totalCents <= 0) throw new Error('Order is not eligible for online payment');
+  const url = new URL(clientUrl);
+  if (url.protocol !== 'https:' && !(url.protocol === 'http:' && ['localhost','127.0.0.1'].includes(url.hostname))) throw new Error('Invalid checkout return origin');
+  return {mode:'payment', payment_method_types:['card'], client_reference_id:order.id, metadata:{orderId:order.id}, line_items:[{quantity:1,price_data:{currency:'usd',unit_amount:order.totalCents,product_data:{name:`Freedom Dance Studio order ${order.reference}`}}}], success_url:`${url.origin}/checkout/success?session_id={CHECKOUT_SESSION_ID}`,cancel_url:`${url.origin}/checkout`};
+}
+export function verifyPaidSession(session, order, payment) {
+  if (payment.provider !== 'STRIPE' || payment.orderId !== order.id || order.paymentMethod !== 'ONLINE' || session.id !== payment.stripeCheckoutSessionId || session.metadata?.orderId !== order.id || session.client_reference_id !== order.id || session.mode !== 'payment' || session.status !== 'complete' || session.payment_status !== 'paid' || session.currency !== 'usd' || order.currency !== 'USD' || payment.currency !== 'USD' || session.amount_total !== order.totalCents || payment.amountCents !== order.totalCents || session.livemode !== payment.isLiveMode || typeof session.payment_intent !== 'string' || !session.payment_intent.startsWith('pi_') || (payment.stripePaymentIntentId && payment.stripePaymentIntentId !== session.payment_intent)) throw new Error('Stripe payment does not match order');
+  return session.payment_intent;
+}
+
+========== server/src/services/stripeRecoveryService.js ==========
+import prisma from "../lib/prisma.js";
+
+import { retrieveStripeCheckoutSession } from "./stripeService.js";
+import { reconcileExpiredSession } from "./stripeExpirationService.js";
+
+import { fulfillStripePayment } from "./stripeFulfillmentService.js";
+
+export async function recoverStripeCheckout(sessionId, userId) {
+  if (!userId) {
+    throw new Error("Authentication required.");
+  }
+
+  const payment = await prisma.payment.findFirst({
+    where: {
+      stripeCheckoutSessionId: sessionId,
+      provider: "STRIPE",
+      isLiveMode: false,
+      order: {
+        userId,
+        paymentMethod: "ONLINE",
+      },
+    },
+    include: {
+      order: true,
+    },
+  });
+
+  if (!payment) {
+    throw new Error("Payment not found.");
+  }
+
+  const session = await retrieveStripeCheckoutSession(sessionId);
+
+  if (
+    session.livemode !== false ||
+    session.id !== sessionId ||
+    session.metadata?.orderId !== payment.orderId ||
+    session.client_reference_id !== payment.orderId ||
+    session.amount_total !== payment.amountCents ||
+    session.currency !== "usd"
+  ) {
+    throw new Error("Payment verification failed.");
+  }
+
+  if (session.status === "complete" && session.payment_status === "paid") {
+    await fulfillStripePayment(session);
+  } else if (
+    session.status === "expired" &&
+    session.payment_status === "unpaid" &&
+    session.payment_intent === null
+  ) {
+    await reconcileExpiredSession(session.id);
+  }
+
+  const order = await prisma.order.findFirstOrThrow({
+    where: {
+      id: payment.orderId,
+      userId,
+    },
+    select: {
+      id: true,
+      reference: true,
+      status: true,
+      paymentStatus: true,
+      paymentMethod: true,
+      totalCents: true,
+      paidCents: true,
+      currency: true,
+      items: {
+        select: {
+          id: true,
+          title: true,
+          status: true,
+        },
+      },
+    },
+  });
+
+  return {
+    order,
+    sessionStatus: session.status,
+    stripePaymentStatus: session.payment_status,
+    confirmed:
+      order.status === "COMPLETED" &&
+      order.paymentStatus === "PAID" &&
+      order.paidCents === order.totalCents,
+  };
+}
+
+========== server/src/controllers/stripeCheckoutController.js ==========
+import { prepareStripeSession } from "../services/stripeSessionService.js";
+
+export const startStripeCheckout = async (req, res) => {
+  const userId = req.user?.id ?? req.user?.userId;
+
+  if (!userId) {
+    return res.status(401).json({
+      success: false,
+      message: "Please sign in to continue.",
+    });
+  }
+
+  const { orderId } = req.body ?? {};
+
+  if (
+    typeof orderId !== "string" ||
+    !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(
+      orderId,
+    )
+  ) {
+    return res.status(400).json({
+      success: false,
+      message: "Invalid order ID.",
+    });
+  }
+
+  try {
+    const checkout = await prepareStripeSession(orderId, userId);
+
+    return res.status(200).json({
+      success: true,
+      ...checkout,
+    });
+  } catch (error) {
+    console.error("[Stripe Checkout]", error.code || error.name);
+
+    return res.status(409).json({
+      success: false,
+      message:
+        "Unable to initialize payment. Please contact the studio if the problem continues.",
+    });
+  }
+};
+
+========== server/src/controllers/stripeRecoveryController.js ==========
+import { recoverStripeCheckout } from "../services/stripeRecoveryService.js";
+
+export async function verifyCheckoutPayment(req, res) {
+  const userId = req.user?.id ?? req.user?.userId;
+
+  if (!userId) {
+    return res.status(401).json({
+      success: false,
+      message: "Please sign in.",
+    });
+  }
+
+  const sessionId = req.body?.sessionId;
+
+  if (
+    typeof sessionId !== "string" ||
+    !/^cs_test_[a-zA-Z0-9]+$/.test(sessionId) ||
+    sessionId.length > 255
+  ) {
+    return res.status(400).json({
+      success: false,
+      message: "Invalid checkout session.",
+    });
+  }
+
+  try {
+    const result = await recoverStripeCheckout(sessionId, userId);
+
+    return res.status(200).json({
+      success: true,
+      ...result,
+    });
+  } catch (error) {
+    console.error("[Stripe Recovery]", error.code || error.name);
+
+    return res.status(409).json({
+      success: false,
+      message:
+        "Payment could not be verified. Please retry or contact the studio.",
+    });
+  }
+}
+
+========== client/src/pages/public/CheckoutSuccess.jsx ==========
+import { useEffect, useState } from "react";
+
+import { Link, useLocation, useSearchParams } from "react-router-dom";
+
+import { Shell, money, button } from "../../components/checkout/ui";
+
+import { useAuth } from "../../auth/AuthContext";
+
+import { useCart } from "../../context/CartContext";
+
+import { verifyStripePayment, errorMessage } from "../../api/checkoutApi";
+
+export default function CheckoutSuccess() {
+  const { state } = useLocation();
+  const [params] = useSearchParams();
+
+  const { user, isLoading } = useAuth();
+  const { attempt, complete } = useCart();
+
+  const sessionId = params.get("session_id");
+
+  const [result, setResult] = useState(null);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  const [retry, setRetry] = useState(0);
+
+  useEffect(() => {
+    if (!sessionId || !user || isLoading) {
+      return;
+    }
+
+    let active = true;
+
+    setBusy(true);
+    setError("");
+    setResult(null);
+
+    verifyStripePayment(sessionId)
+      .then((data) => {
+        if (!active) return;
+
+        setResult(data);
+      })
+      .catch((err) => {
+        if (active) {
+          setError(errorMessage(err));
+        }
+      })
+      .finally(() => {
+        if (active) {
+          setBusy(false);
+        }
+      });
+
+    return () => {
+      active = false;
+    };
+  }, [sessionId, user?.id, isLoading, retry]);
+
+  useEffect(() => {
+    if (
+      sessionId &&
+      result?.confirmed &&
+      attempt?.owner === user?.id &&
+      attempt?.orderId === result.order.id
+    ) {
+      complete();
+    }
+  }, [sessionId, result, attempt, user?.id, complete]);
+
+  const order = sessionId ? result?.order : state?.order;
+
+  const confirmed = sessionId
+    ? result?.confirmed === true
+    : order?.status === "COMPLETED" && order?.paymentStatus === "PAID";
+
+  const expired =
+    order?.status === "EXPIRED" && order?.paymentStatus === "FAILED";
+
+  return (
+    <Shell title={confirmed ? "Order confirmed" : "Order status"}>
+      <div className="space-y-5">
+        {sessionId && isLoading && <p>Checking your account...</p>}
+
+        {sessionId && !isLoading && !user && (
+          <div className="space-y-3">
+            <p>Sign in to verify your payment.</p>
+
+            <Link
+              className={button}
+              to="/login"
+              state={{
+                from:
+                  "/checkout/success?session_id=" +
+                  encodeURIComponent(sessionId),
+              }}
+            >
+              Sign in
+            </Link>
+          </div>
+        )}
+
+        {busy && <p>Securely verifying your payment...</p>}
+
+        {error && <p className="text-red-400">{error}</p>}
+
+        {expired && (
+          <div className="space-y-4 rounded-xl border border-amber-700 p-5">
+            <h2 className="text-xl font-semibold text-amber-400">
+              Checkout expired
+            </h2>
+
+            <p>
+              Your unpaid reservation has been released. You can start a new
+              booking.
+            </p>
+
+            <button
+              type="button"
+              className={button}
+              disabled={
+                !!attempt &&
+                (attempt.owner !== user?.id || attempt.orderId !== order.id)
+              }
+              onClick={() => {
+                if (
+                  attempt?.owner === user?.id &&
+                  attempt?.orderId === order.id
+                ) {
+                  complete();
+                }
+
+                window.location.assign("/schedule");
+              }}
+            >
+              Start a new booking
+            </button>
+          </div>
+        )}
+
+        {confirmed && (
+          <div className="rounded-xl border border-green-700 bg-green-950/30 p-5">
+            <h2 className="text-xl font-bold text-green-400">
+              Payment confirmed
+            </h2>
+
+            <p className="mt-2">Thank you for choosing Freedom Dance Studio!</p>
+          </div>
+        )}
+
+        {order && (
+          <div className="space-y-3 rounded-xl border border-zinc-700 p-5">
+            <p>Reference: {order.reference}</p>
+
+            <p>Order status: {order.status}</p>
+
+            <p>Payment: {order.paymentStatus}</p>
+
+            <p className="text-xl font-semibold">
+              Total: {money(order.totalCents)}
+            </p>
+
+            {order.items?.map((item) => (
+              <div key={item.id} className="border-t border-zinc-700 pt-3">
+                <p>{item.title}</p>
+
+                <p className="text-sm text-zinc-400">
+                  {item.booking?.status || item.status}
+                </p>
+              </div>
+            ))}
+          </div>
+        )}
+
+        {!sessionId && order?.paymentStatus === "UNPAID" && (
+          <p className="text-amber-400">
+            Payment is due at the studio. Your paid classes or membership will
+            be confirmed after payment.
+          </p>
+        )}
+
+        {sessionId && user && !busy && !confirmed && !expired && (
+          <div className="space-y-3">
+            <p className="text-amber-400">
+              Your payment has not been confirmed. Do not make another payment
+              until this order is verified.
+            </p>
+
+            <button
+              type="button"
+              className={button}
+              onClick={() => setRetry((value) => value + 1)}
+            >
+              Check payment again
+            </button>
+          </div>
+        )}
+
+        {!sessionId && !order && (
+          <p>
+            No order details available. Check your account or contact the
+            studio.
+          </p>
+        )}
+
+        <div className="flex flex-wrap gap-4">
+          <Link className={button} to="/schedule">
+            View class schedule
+          </Link>
+
+          {user && (
+            <Link className={button} to="/dashboard">
+              My account
+            </Link>
+          )}
+        </div>
+      </div>
+    </Shell>
+  );
+}
+
+========== client/src/components/checkout/ui.jsx ==========
+export const money=c=>new Intl.NumberFormat('en-US',{style:'currency',currency:'USD'}).format(c/100);
+export const button='inline-flex items-center justify-center rounded-xl bg-amber-400 px-5 py-3 font-bold text-zinc-950 disabled:opacity-50';
+export const field='w-full rounded-lg border border-zinc-700 bg-zinc-900 p-3 text-white';
+export function Shell({title,children}){return <main className="min-h-screen bg-zinc-950 px-4 py-12 text-white"><div className="mx-auto max-w-3xl space-y-6"><h1 className="text-3xl font-black">{title}</h1>{children}</div></main>}
+export function ErrorText({message}){return message?<p role="alert" className="rounded-lg border border-red-500/50 p-3 text-red-300">{message}</p>:null;}
+
+========== client/src/components/checkout/CustomerDetails.jsx ==========
+import {field} from './ui';
+export default function CustomerDetails({form,setForm,user,disabled}){return <fieldset disabled={disabled} className="space-y-3"><legend className="text-xl font-bold">Contact details</legend>{[['firstName','First name','text'],['lastName','Last name','text'],['email','Email','email'],['phone','Phone','tel']].map(([key,label,type])=><label key={key} className="block">{label}<input className={field} required type={type} maxLength={key==='email'?254:key==='phone'?30:80} readOnly={key==='email'&&!!user} value={form[key]} onChange={e=>setForm({...form,[key]:e.target.value})}/></label>)}</fieldset>}
+
+========== client/src/components/checkout/OrderSummary.jsx ==========
+import {money} from './ui';
+export default function OrderSummary({quote}){if(!quote)return null;return <section className="space-y-3 rounded-xl border border-zinc-700 p-5"><h2 className="text-xl font-bold">Order summary</h2>{quote.items.map((i,n)=><div key={n} className="flex justify-between gap-3"><span>{i.title}</span><span>{money(i.totalCents)}</span></div>)}<div className="flex justify-between border-t border-zinc-700 pt-3 font-bold"><span>Total</span><span>{money(quote.totalCents)}</span></div></section>}
+
+========== client/vite.config.js ==========
+import { defineConfig } from "vite";
+import react from "@vitejs/plugin-react";
+import tailwindcss from "@tailwindcss/vite";
+import path from "node:path";
+
+// ==========================================
+// FREEDOM DANCE STUDIO
+// VITE ENVIRONMENT CONFIGURATION
+// ==========================================
+
+export default defineConfig(({ mode }) => {
+  const stripeSandbox = mode === "stripe-sandbox";
+  const isTest = mode === "test" || stripeSandbox;
+
+  const backendUrl = isTest ? "http://127.0.0.1:5001" : "http://localhost:5000";
+
+  console.log("\n==========================================");
+  console.log("FREEDOM DANCE STUDIO FRONTEND");
+  console.log("==========================================");
+
+  console.log("[Environment]", isTest ? "LOCAL TEST" : mode.toUpperCase());
+
+  console.log("[API Proxy]", backendUrl);
+
+  return {
+    plugins: [react(), tailwindcss()],
+
+    // ======================================
+    // TEST API CONFIGURATION
+    // ======================================
+
+    define: isTest
+      ? {
+          "import.meta.env.VITE_STRIPE_CHECKOUT_ENABLED":
+            JSON.stringify(String(stripeSandbox)),
+          "import.meta.env.VITE_API_URL": JSON.stringify(
+            "http://127.0.0.1:5001",
+          ),
+        }
+      : {},
+
+    // ======================================
+    // IMPORT ALIASES
+    // ======================================
+
+    resolve: {
+      alias: {
+        "@": path.resolve(import.meta.dirname, "./src"),
+      },
+    },
+
+    // ======================================
+    // DEVELOPMENT SERVER
+    // ======================================
+
+    server: {
+      ...(isTest ? { host: "localhost" } : {}),
+
+      port: 5173,
+
+      strictPort: true,
+
+      proxy: {
+        "/api": {
+          target: backendUrl,
+          changeOrigin: true,
+        },
+      },
+    },
+  };
+});

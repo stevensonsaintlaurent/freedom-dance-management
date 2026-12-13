@@ -181,7 +181,7 @@ export const createCheckoutSchema = z
 
     items: cartSchema,
 
-    paymentMethod: z.enum(["ONLINE", "PAY_AT_STUDIO"]),
+    paymentMethod: z.enum(["ONLINE", "PAY_AT_STUDIO", "ZELLE"]),
 
     idempotencyKey: idempotencyKeySchema,
 

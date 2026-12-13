@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
 
 import { useAuth } from "../../auth/AuthContext";
@@ -17,6 +17,8 @@ import { Shell, button, ErrorText } from "../../components/checkout/ui";
 import CustomerDetails from "../../components/checkout/CustomerDetails";
 import OrderSummary from "../../components/checkout/OrderSummary";
 
+import EmbeddedPayment, { embeddedReady } from "../../components/checkout/EmbeddedPayment";
+
 export default function Checkout() {
   const { user, isLoading } = useAuth();
 
@@ -34,17 +36,20 @@ export default function Checkout() {
   const [quote, setQuote] = useState(null);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
+  const [session, setSession] = useState(null);
+  const onComplete = useCallback(() => { if (session?.sessionId) navigate("/checkout/success?session_id=" + encodeURIComponent(session.sessionId)); }, [session?.sessionId, navigate]);
 
-  const [paymentMethod, setPaymentMethod] = useState("PAY_AT_STUDIO");
+  const [paymentMethod, setPaymentMethod] = useState(embeddedReady ? "ONLINE" : "PAY_AT_STUDIO");
 
   const lock = useRef(false);
 
   const member = items.some((item) => item.type === "MEMBERSHIP");
 
   const onlineAvailable =
-    import.meta.env.VITE_STRIPE_CHECKOUT_ENABLED === "true";
+    import.meta.env.VITE_STRIPE_CHECKOUT_ENABLED === "true" && embeddedReady;
 
   const selectedMethod = attempt?.payload.paymentMethod || paymentMethod;
+  const zelleAvailable = import.meta.env.MODE === "stripe-sandbox" && !!user;
 
   useEffect(() => {
     if (user) {
@@ -67,7 +72,7 @@ export default function Checkout() {
           if (live) setQuote(result);
         })
         .catch((err) => {
-          if (live) setError(errorMessage(err));
+          if (live) setError(`${orderKnown ? "Payment initialization" : "Order creation"}: ${errorMessage(err)}`);
         });
     }
 
@@ -93,6 +98,7 @@ export default function Checkout() {
       return;
     }
 
+    if (selectedMethod === "ONLINE" && !embeddedReady) { setError("Stripe sandbox key is missing."); return; }
     lock.current = true;
     setBusy(true);
     setError("");
@@ -118,7 +124,7 @@ export default function Checkout() {
 
     let orderKnown = !!attempt?.orderId;
     try {
-      const order = await createOrder(payload);
+      const order = attempt?.orderId && attempt?.order ? attempt.order : await createOrder(payload);
       orderKnown = true;
       if (["EXPIRED","CANCELLED"].includes(order.status)) {setAttempt(null);setError("Previous order closed. Review your cart and try again.");return;}
       setAttempt({
@@ -126,6 +132,7 @@ export default function Checkout() {
         owner: user?.id || null,
         quote: attempt?.quote || quote,
         orderId: order.id,
+        order,
       });
 
       if (
@@ -139,6 +146,8 @@ export default function Checkout() {
           throw new Error("Payment requires review.");
         }
 
+        if (checkout.clientSecret) { setSession(checkout); return; }
+        if (!checkout.checkoutUrl) throw new Error("Payment session missing from server response.");
         window.location.assign(checkout.checkoutUrl);
         return;
       }
@@ -152,19 +161,16 @@ export default function Checkout() {
     } catch (err) {
       setError(errorMessage(err));
 
+      if (!orderKnown && [400,401,403,422,503].includes(err.response?.status)) setAttempt(null);
       // Release a definitively rejected duplicate booking.
       // Preserve uncertain payment attempts for reconciliation.
       if (
         err.response?.status === 409 &&
-        err.response?.data?.code === "ALREADY_BOOKED" &&
+        ["ALREADY_BOOKED", "PENDING_ONLINE_ORDER", "CHECKOUT_CONFLICT", "ACCOUNT_MISMATCH"].includes(err.response?.data?.code) &&
         !orderKnown
       ) {
         setAttempt(null);
-        setError(
-          "You already have a reservation for this class. " +
-          "View your bookings or return to your cart " +
-          "and select another class."
-        );
+        setError(errorMessage(err));
       }
     } finally {
       lock.current = false;
@@ -175,7 +181,7 @@ export default function Checkout() {
   return (
     <Shell title="Checkout">
       <Link to="/cart">Back to cart</Link> {user && <Link to="/dancer/bookings">Recover pending orders</Link>}
-      {attempt?.orderId && attempt.owner === user?.id && selectedMethod === "ONLINE" && <button type="button" disabled={busy} className={button} onClick={async()=>{if(lock.current||!window.confirm("Cancel unpaid checkout?"))return;lock.current=true;setBusy(true);try{const r=await recoverOnlineOrder(attempt.orderId,"cancel");if(["EXPIRED","CANCELLED"].includes(r.order?.status)){setAttempt(null);setError("Checkout closed. You may try again.");}else if(r.confirmed||r.order?.paymentStatus==="PAID"){complete();navigate("/checkout/success",{state:{order:r.order}});}else setError("Payment requires review.");}catch(e){setError(errorMessage(e));}finally{lock.current=false;setBusy(false);}}}>Cancel unpaid checkout</button>}
+      {attempt?.orderId && attempt.owner === user?.id && selectedMethod === "ONLINE" && <button type="button" disabled={busy} className={button} onClick={async()=>{if(lock.current||!window.confirm("Cancel unpaid checkout?"))return;lock.current=true;setBusy(true);try{const r=await recoverOnlineOrder(attempt.orderId,"cancel");if(["EXPIRED","CANCELLED"].includes(r.order?.status)){setSession(null);setAttempt(null);setError("Checkout closed. You may try again.");}else if(r.confirmed||r.order?.paymentStatus==="PAID"){complete();navigate("/checkout/success",{state:{order:r.order}});}else setError("Payment requires review.");}catch(e){setError(errorMessage(e));}finally{lock.current=false;setBusy(false);}}}>Cancel unpaid checkout</button>}
 
       <ErrorText message={error} />
 
@@ -242,7 +248,10 @@ export default function Checkout() {
                 Pay securely online with Stripe
               </label>
             )}
+            {zelleAvailable && <label className="flex items-center gap-3"><input type="radio" name="paymentMethod" checked={selectedMethod === "ZELLE"} onChange={()=>setPaymentMethod("ZELLE")} /> Zelle (manual verification)</label>}
           </fieldset>
+          {selectedMethod === "ZELLE" && <p className="rounded-xl border border-amber-600 p-4">Sandbox only — do not send money. After placing your order, you will receive the payment instructions and reference.</p>}
+          {error && <ErrorText message={error} />}
 
           {selectedMethod === "ONLINE" && !user && (
             <p>
@@ -255,12 +264,11 @@ export default function Checkout() {
 
           {attempt && (
             <p className="text-amber-400">
-              Retry the original checkout if the result is uncertain. Do not
-              create another order.
+              {attempt.orderId ? `Order ${attempt.order?.reference || attempt.orderId} is saved. Retry payment for this order.` : "Order result is uncertain. Retry the same request; do not create another order."}
             </p>
           )}
 
-          <button
+          {!session && <button
             type="submit"
             className={button}
             disabled={
@@ -276,9 +284,10 @@ export default function Checkout() {
                 : selectedMethod === "ONLINE"
                   ? "Continue to secure payment"
                   : "Place order"}
-          </button>
+          </button>}
         </form>
       )}
+      {session && user && attempt?.owner === user.id && <EmbeddedPayment key={session.sessionId} session={session} onComplete={onComplete} />}
     </Shell>
   );
 }
