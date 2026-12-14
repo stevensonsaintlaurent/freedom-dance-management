@@ -8,6 +8,22 @@ import {
 } from "./orderFulfillmentService.js";
 
 export async function fulfillStripePayment(session) {
+  for (let attempt = 0; attempt < 4; attempt++) {
+    try {
+      return await fulfillStripePaymentOnce(session);
+    } catch (error) {
+      if (error.code !== "P2034" || attempt === 3) {
+        throw error;
+      }
+
+      await new Promise(resolve =>
+        setTimeout(resolve, 100 * (2 ** attempt))
+      );
+    }
+  }
+}
+
+async function fulfillStripePaymentOnce(session) {
   if (!session || session.livemode !== false) {
     throw new Error("Live Stripe payments are disabled.");
   }

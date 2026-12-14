@@ -35,25 +35,62 @@ export default function CheckoutSuccess() {
     setError("");
     setResult(null);
 
-    verifyStripePayment(sessionId)
-      .then((data) => {
-        if (!active) return;
+    let timer;
+    let wake;
 
-        setResult(data);
-      })
-      .catch((err) => {
-        if (active) {
-          setError(errorMessage(err));
+    async function verify() {
+      const delays = [0, 1000, 2000, 4000, 8000];
+
+      try {
+        for (let index = 0; index < delays.length; index++) {
+          if (!active) return;
+
+          if (delays[index]) {
+            await new Promise(resolve => {
+              wake = resolve;
+              timer = setTimeout(resolve, delays[index]);
+            });
+          }
+
+          if (!active) return;
+
+          try {
+            const data = await verifyStripePayment(sessionId);
+
+            if (!active) return;
+
+            setResult(data);
+
+            if (
+              data.confirmed ||
+              ["EXPIRED", "CANCELLED"].includes(data.order?.status)
+            ) {
+              return;
+            }
+          } catch (err) {
+            if (!active) return;
+
+            const status = err.response?.status;
+            const retryable =
+              !status || [409, 429, 500, 502, 503, 504].includes(status);
+
+            if (!retryable || index === delays.length - 1) {
+              setError(errorMessage(err));
+              return;
+            }
+          }
         }
-      })
-      .finally(() => {
-        if (active) {
-          setBusy(false);
-        }
-      });
+      } finally {
+        if (active) setBusy(false);
+      }
+    }
+
+    verify();
 
     return () => {
       active = false;
+      clearTimeout(timer);
+      wake?.();
     };
   }, [sessionId, user?.id, isLoading, retry]);
 
@@ -183,7 +220,7 @@ export default function CheckoutSuccess() {
         {sessionId && user && !busy && !confirmed && !expired && (
           <div className="space-y-3">
             <p className="text-amber-400">
-              Your payment has not been confirmed. Do not make another payment
+              We are unable to confirm your payment status yet. Do not make another payment
               until this order is verified.
             </p>
 

@@ -75,8 +75,10 @@ export function CartProvider({ children }) {
     if (!attempt) setItems([]);
   };
   const complete = () => {
+    saveCheckoutAttempt(null);
+    sessionStorage.removeItem("fds-cart-v1");
     setItems([]);
-    setAttempt(null);
+    updateAttempt(null);
   };
   return (
     <Context.Provider

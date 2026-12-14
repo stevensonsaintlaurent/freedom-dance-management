@@ -11,7 +11,32 @@ export async function listOnlineOrders(userId) {
 export async function recoverOrder(orderId,userId,action) {
   if (!userId) throw new Error("Authentication required");
   const order=await prisma.order.findFirstOrThrow({where:{id:orderId,userId,paymentMethod:"ONLINE"},include:{payments:true}});
-  if (order.status !== "PENDING") return {order:{id:order.id,status:order.status,paymentStatus:order.paymentStatus}};
+  if (order.status !== "PENDING") {
+    const savedOrder = await prisma.order.findFirstOrThrow({
+      where: { id: orderId, userId, paymentMethod: "ONLINE" },
+      select: {
+        id: true,
+        reference: true,
+        status: true,
+        paymentStatus: true,
+        paymentMethod: true,
+        totalCents: true,
+        paidCents: true,
+        currency: true,
+        items: {
+          select: { id: true, title: true, status: true }
+        }
+      }
+    });
+
+    return {
+      order: savedOrder,
+      confirmed:
+        savedOrder.status === "COMPLETED" &&
+        savedOrder.paymentStatus === "PAID" &&
+        savedOrder.paidCents === savedOrder.totalCents
+    };
+  }
   if (order.payments.length > 1) throw new Error("Manual review required");
   const payment=order.payments[0];
   if (!payment && action === "cancel") {await expireUnstartedOrder(orderId,userId);return {order:{id:orderId,status:"EXPIRED",paymentStatus:"FAILED"}};}

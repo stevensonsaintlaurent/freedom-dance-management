@@ -72,7 +72,7 @@ export default function Checkout() {
           if (live) setQuote(result);
         })
         .catch((err) => {
-          if (live) setError(`${orderKnown ? "Payment initialization" : "Order creation"}: ${errorMessage(err)}`);
+          if (live) setError(`Unable to calculate checkout total: ${errorMessage(err)}`);
         });
     }
 

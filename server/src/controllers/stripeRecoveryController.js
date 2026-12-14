@@ -31,7 +31,14 @@ export async function verifyCheckoutPayment(req, res) {
       ...result,
     });
   } catch (error) {
-    console.error("[Stripe Recovery]", error.code || error.name);
+    console.error("[Stripe Recovery]", {
+      name: error.name,
+      code: error.code,
+      type: error.type,
+      message: String(error.message || "")
+        .replace(/(?:sk|rk|pk)_(?:test|live)_[A-Za-z0-9_]+|whsec_[A-Za-z0-9_]+|cs_(?:test|live)_[A-Za-z0-9_]+/g, "[REDACTED]")
+        .slice(0, 500)
+    });
 
     return res.status(409).json({
       success: false,
