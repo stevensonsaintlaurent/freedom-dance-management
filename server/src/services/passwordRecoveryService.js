@@ -200,6 +200,7 @@ export async function resetPassword(token, password) {
           isActive: true,
           email: true,
           passwordHash: true,
+          updatedAt: true,
         },
       },
     },
@@ -209,6 +210,7 @@ export async function resetPassword(token, password) {
     !candidate ||
     candidate.usedAt ||
     candidate.expiresAt <= new Date() ||
+    candidate.createdAt < candidate.user.updatedAt ||
     !candidate.user.isActive
   ) {
     return false;
@@ -222,7 +224,7 @@ export async function resetPassword(token, password) {
         const now = new Date();
 
         const rows = await tx.$queryRaw`
-          SELECT "passwordHash", "isActive", "email"
+          SELECT "passwordHash", "isActive", "email", "updatedAt"
           FROM "User"
           WHERE "id" = ${candidate.userId}
           FOR UPDATE
@@ -234,6 +236,7 @@ export async function resetPassword(token, password) {
           !current ||
           !current.isActive ||
           current.passwordHash !== candidate.user.passwordHash ||
+          candidate.createdAt < current.updatedAt ||
           current.email !== candidate.user.email
         ) {
           return false;
