@@ -66,7 +66,23 @@ export function buildAccountEmail({
 }
 
 export async function requestPasswordReset(email) {
-  if (environment.isTest || !environment.emailEnabled) {
+  return requestPasswordResetInternal(email, sendEmail, false);
+}
+
+export async function simulatePasswordResetEmail(email, mockSender) {
+  if (!environment.isTest || typeof mockSender !== "function") {
+    throw new Error("Email simulation requires local test mode.");
+  }
+
+  if (!String(email).toLowerCase().endsWith("@example.invalid")) {
+    throw new Error("Simulation requires a synthetic email address.");
+  }
+
+  return requestPasswordResetInternal(email, mockSender, true);
+}
+
+async function requestPasswordResetInternal(email, sender, simulation) {
+  if (!simulation && (environment.isTest || !environment.emailEnabled)) {
     return genericResponse;
   }
 
@@ -93,6 +109,20 @@ export async function requestPasswordReset(email) {
 
       if (!user?.isActive) return null;
 
+      const locked = await tx.$queryRaw`
+        SELECT "email", "isActive", "updatedAt"
+        FROM "User"
+        WHERE "id" = ${user.id}
+        FOR UPDATE
+      `;
+
+      const current = locked[0];
+
+      if (
+        !current?.isActive ||
+        current.email !== normalizedEmail
+      ) return null;
+
       const recent = await tx.passwordResetToken.findFirst({
         where: {
           userId: user.id,
@@ -118,6 +148,7 @@ export async function requestPasswordReset(email) {
         data: {
           userId: user.id,
           tokenHash,
+          createdAt: new Date(),
           expiresAt: new Date(
             now.getTime() + RESET_DURATION_MS
           ),
@@ -152,12 +183,16 @@ export async function requestPasswordReset(email) {
   });
 
   try {
-    await sendEmail({
+    const result = await sender({
       to: request.user.email,
       subject: "Reset your Freedom Dance Studio password",
       ...content,
       idempotencyKey: `fds-reset-${request.record.id}`,
     });
+
+    if (!result?.success || result.skipped) {
+      throw new Error("Reset email was not accepted.");
+    }
   } catch {
     await prisma.passwordResetToken.updateMany({
       where: {

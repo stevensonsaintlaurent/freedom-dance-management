@@ -54,6 +54,7 @@ export async function queuePaymentReceipt(tx, order) {
     order.paymentStatus !== "PAID" ||
     order.paidCents !== order.totalCents ||
     order.totalCents <= 0 ||
+    order.refundedCents !== 0 ||
     order.currency !== "USD"
   ) return;
 
@@ -62,6 +63,10 @@ export async function queuePaymentReceipt(tx, order) {
         where: { id: order.userId },
       })
     : null;
+
+  if (order.userId && (!user?.isActive || !user.email)) {
+    return;
+  }
 
   const bookings = order.items
     .map(item => item.weeklyClassBooking)

@@ -24,7 +24,7 @@ const getResendClient = () => {
 // ==========================================
 
 export const isEmailEnabled = () => {
-  return !environment.isTest && process.env.EMAIL_ENABLED === "true";
+  return !environment.isTest && environment.emailEnabled;
 };
 
 // ==========================================
@@ -61,6 +61,30 @@ export const sendEmail = async ({
     throw new Error("Missing required email information.");
   }
 
+  const recipient = typeof to === "string"
+    ? to.trim().toLowerCase()
+    : "";
+
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(recipient)) {
+    throw new Error("Invalid email recipient.");
+  }
+
+  const controlledRecipient =
+    process.env.NOTIFICATION_WORKER_TEST_RECIPIENT
+      ?.trim()
+      .toLowerCase();
+
+  if (
+    controlledRecipient &&
+    recipient !== controlledRecipient
+  ) {
+    return {
+      success: false,
+      skipped: true,
+      message: "Recipient outside controlled delivery scope.",
+    };
+  }
+
   if (!process.env.EMAIL_FROM) {
     throw new Error("EMAIL_FROM is missing.");
   }
@@ -71,7 +95,7 @@ export const sendEmail = async ({
   // Build the email.
   const email = {
     from: process.env.EMAIL_FROM,
-    to,
+    to: recipient,
     subject,
 
     ...(html ? { html } : {}),

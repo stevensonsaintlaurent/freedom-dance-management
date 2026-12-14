@@ -90,8 +90,12 @@ const validateDelivery = async (delivery) => {
   }
 
   if (delivery.payload?.audience === "CUSTOMER") {
+    if (!delivery.orderId) {
+      return "Missing customer order.";
+    }
+
     const order = await prisma.order.findUnique({
-      where: { id: delivery.orderId || "" },
+      where: { id: delivery.orderId },
       include: {
         items: {
           include: { weeklyClassBooking: true },
@@ -104,6 +108,7 @@ const validateDelivery = async (delivery) => {
       order.status !== "COMPLETED" ||
       order.paymentStatus !== "PAID" ||
       order.paidCents !== order.totalCents ||
+      order.totalCents <= 0 ||
       order.refundedCents !== 0 ||
       order.currency !== "USD"
     ) return "Order payment is no longer valid.";
@@ -311,6 +316,18 @@ export const processNotificationDelivery = async (id) => {
   });
 
   if (!candidate || candidate.attemptCount >= candidate.maxAttempts) {
+    return { status: "SKIPPED" };
+  }
+
+  const controlledRecipient =
+    process.env.NOTIFICATION_WORKER_TEST_RECIPIENT
+      ?.trim()
+      .toLowerCase();
+
+  if (
+    controlledRecipient &&
+    candidate.recipient?.trim().toLowerCase() !== controlledRecipient
+  ) {
     return { status: "SKIPPED" };
   }
 
