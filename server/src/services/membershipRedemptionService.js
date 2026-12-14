@@ -1,3 +1,4 @@
+import { createBookingCancellationEmail } from "./notificationService.js";
 import { randomUUID } from "node:crypto";
 import prisma from "../lib/prisma.js";
 import { CheckoutError } from "./checkoutPricingService.js";
@@ -64,5 +65,9 @@ export async function cancelMemberClass(userId,bookingId){return serial(async tx
  await reconcileMemberBooking(tx,b.id,usage.serviceAt.getTime()-Date.now()>=86400000?"released":"consumed",userId);
  await cancelBookingReminders(tx,b.id);
  await tx.notificationDelivery.updateMany({where:{weeklyBookingId:b.id,status:{in:["PENDING","FAILED"]}},data:{status:"CANCELLED"}});
- return tx.weeklyClassBooking.update({where:{id:b.id},data:{status:"CANCELLED"}});
+ const cancelled = await tx.weeklyClassBooking.update({
+    where:{id:b.id},data:{status:"CANCELLED"}
+  });
+  await createBookingCancellationEmail(tx,b.id);
+  return cancelled;
 });}

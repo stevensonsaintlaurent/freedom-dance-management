@@ -402,6 +402,22 @@ export const createBookingNotifications = async (tx, bookingId) => {
 // CANCEL QUEUED REMINDERS
 // ==========================================
 
+export const createBookingCancellationEmail = async (tx, bookingId) => {
+  const { booking, payload } = await getBookingDetails(tx, bookingId);
+
+  if (booking.status !== "CANCELLED") return;
+
+  return queueDelivery(tx, {
+    bookingId: booking.id,
+    type: "BOOKING_CANCELLED",
+    channel: "EMAIL",
+    recipient: booking.guestEmail,
+    subject: `Booking cancelled - ${payload.classTitle}`,
+    payload: { ...payload, audience: "STUDENT" },
+    expiresAt: new Date(Date.now() + 86400000),
+  });
+};
+
 export const cancelBookingReminders = async (tx, bookingId) => {
   return tx.notificationDelivery.updateMany({
     where: {

@@ -1,4 +1,5 @@
 import environment from "../config/env.js";
+import { queueMembershipEmails } from "./customerEmailService.js";
 
 import { CheckoutError } from "./checkoutPricingService.js";
 import { periodEnd } from "./membershipPeriodService.js";
@@ -185,6 +186,8 @@ export async function activateMembership(tx, order, item, paidAt) {
     paidAt,
     end,
   );
+
+  await queueMembershipEmails(tx, order, subscription);
 
   return subscription;
 }

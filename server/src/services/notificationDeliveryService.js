@@ -89,6 +89,76 @@ const validateDelivery = async (delivery) => {
     return "Notification has expired.";
   }
 
+  if (delivery.payload?.audience === "CUSTOMER") {
+    const order = await prisma.order.findUnique({
+      where: { id: delivery.orderId || "" },
+      include: {
+        items: {
+          include: { weeklyClassBooking: true },
+        },
+      },
+    });
+
+    if (
+      !order ||
+      order.status !== "COMPLETED" ||
+      order.paymentStatus !== "PAID" ||
+      order.paidCents !== order.totalCents ||
+      order.refundedCents !== 0 ||
+      order.currency !== "USD"
+    ) return "Order payment is no longer valid.";
+
+    if (order.userId) {
+      if (
+        delivery.userId !== order.userId ||
+        !delivery.user?.isActive ||
+        delivery.user.email !== delivery.recipient
+      ) return "Customer account or email has changed.";
+    } else {
+      const emails = [...new Set(order.items
+        .map(item => item.weeklyClassBooking?.guestEmail)
+        .filter(Boolean))];
+
+      if (emails.length !== 1 || emails[0] !== delivery.recipient)
+        return "Guest email does not match order.";
+    }
+
+    if (delivery.type === "PAYMENT_RECEIPT") {
+      if (delivery.payload.amountCents !== order.paidCents)
+        return "Receipt amount does not match payment.";
+      return null;
+    }
+
+    if (!["MEMBERSHIP_ACTIVATED", "MEMBERSHIP_EXPIRING"]
+      .includes(delivery.type))
+      return "Unsupported customer notification.";
+
+    if (!delivery.userId || !delivery.payload.subscriptionId)
+      return "Missing membership information.";
+
+    const subscription =
+      await prisma.membershipSubscription.findUnique({
+        where: { id: delivery.payload.subscriptionId },
+      });
+
+    if (
+      !subscription ||
+      subscription.userId !== delivery.userId ||
+      subscription.status !== "ACTIVE" ||
+      !subscription.currentPeriodEnd ||
+      subscription.currentPeriodEnd <= now ||
+      subscription.currentPeriodEnd.toISOString() !==
+        delivery.payload.periodEnd
+    ) return "Membership status or period has changed.";
+
+    if (
+      delivery.type === "MEMBERSHIP_EXPIRING" &&
+      delivery.user.notificationPreference?.remindersEnabled === false
+    ) return "Membership reminders are disabled.";
+
+    return null;
+  }
+
   const booking = delivery.weeklyBooking;
   const user = delivery.user;
 

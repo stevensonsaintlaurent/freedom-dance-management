@@ -1,3 +1,4 @@
+import { createBookingCancellationEmail } from "./notificationService.js";
 import prisma from "../lib/prisma.js";
 
 import { CheckoutError } from "./checkoutPricingService.js";
@@ -129,6 +130,14 @@ export const cancelOrder = async (orderId, staffId) => {
               status: "CANCELLED",
             },
           });
+        }
+
+        for (const item of order.items) {
+          if (item.weeklyClassBooking) {
+            await createBookingCancellationEmail(
+              tx, item.weeklyClassBooking.id
+            );
+          }
         }
 
         const cancelled = await tx.order.update({

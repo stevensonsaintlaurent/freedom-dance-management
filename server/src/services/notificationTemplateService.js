@@ -45,6 +45,33 @@ const getContent = (type, payload) => {
   const isStaff = payload.audience === "STAFF";
 
   switch (type) {
+    case "PAYMENT_RECEIPT":
+      return {
+        heading: "Thank you for your payment!",
+        banner: "PAYMENT RECEIVED",
+        subject: "Your Freedom Dance Studio payment receipt",
+        message: `Hi ${firstName}! Your payment has been received successfully.`,
+        instruction: "Please keep this email for your records.",
+      };
+
+    case "MEMBERSHIP_ACTIVATED":
+      return {
+        heading: "Welcome to your membership!",
+        banner: "MEMBERSHIP ACTIVATED",
+        subject: "Your Freedom Dance Studio membership is active",
+        message: `Hi ${firstName}! Your ${payload.planName} membership is now active.`,
+        instruction: "Visit our website to explore your classes and membership benefits.",
+      };
+
+    case "MEMBERSHIP_EXPIRING":
+      return {
+        heading: "Your membership is expiring soon",
+        banner: "MEMBERSHIP REMINDER",
+        subject: "Your Freedom Dance Studio membership reminder",
+        message: `Hi ${firstName}! Your ${payload.planName} membership expires on ${payload.expiresOn}.`,
+        instruction: "Contact us or visit our website to renew your membership.",
+      };
+
     case "BOOKING_RECEIVED":
       return isStaff
         ? {
@@ -160,7 +187,14 @@ const getDetails = (payload) =>
     ["Time", [payload.startTime, payload.endTime].filter(Boolean).join(" – ")],
     ["Instructor", payload.instructor],
     ["Room", payload.room],
-    ["Class price", formatPrice(payload.priceCents)],
+    ["Class price", payload.priceCents == null ? null : formatPrice(payload.priceCents)],
+    ["Order reference", payload.orderReference],
+    ["Purchased items", payload.items],
+    ["Amount", payload.amountCents == null ? null : formatPrice(payload.amountCents)],
+    ["Payment method", payload.paymentMethod],
+    ["Membership", payload.planName],
+    ["Membership starts", payload.startsOn],
+    ["Membership expires", payload.expiresOn],
     ["Booking reference", payload.bookingReference],
     ["Booking status", payload.status],
   ].filter(([, value]) => value != null && value !== "");
@@ -402,7 +436,7 @@ export const buildEmailTemplate = ({ type, payload = {}, subject }) => {
                 line-height:1.6;
               ">
                 This is an automated notification
-                regarding a Freedom Dance Studio reservation.
+                regarding your Freedom Dance Studio account or reservation.
               </p>
 
               <p style="color:#999999;font-size:11px;">

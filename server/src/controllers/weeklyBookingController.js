@@ -1,3 +1,4 @@
+import { createBookingCancellationEmail } from "../services/notificationService.js";
 import { reconcileMemberBooking } from "../services/membershipRedemptionService.js";
 import { randomBytes } from "node:crypto";
 
@@ -707,6 +708,7 @@ export const updateWeeklyBookingStatus = async (req, res) => {
 
           await reconcileMemberBooking(tx,updated.id,"released",req.user.id);
           await cancelBookingReminders(tx, updated.id);
+          await createBookingCancellationEmail(tx, updated.id);
 
           // --------------------------------------------
           // Cancel unsent booking notifications

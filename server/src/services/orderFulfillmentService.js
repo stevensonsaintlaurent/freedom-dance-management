@@ -2,6 +2,7 @@ import { validateMembershipFulfillment, activateMembership } from "./membershipA
 import { CheckoutError } from "./checkoutPricingService.js";
 import { ensureSessionAvailable } from "./weeklyBookingService.js";
 import { createBookingNotifications } from "./notificationService.js";
+import { queuePaymentReceipt } from "./customerEmailService.js";
 
 export const validateOrderFulfillment = async (tx, order) => {
   if (!order.items?.length) {
@@ -86,7 +87,7 @@ export const fulfillPaidOrder = async (tx, order, paidAt) => {
     await createBookingNotifications(tx, booking.id);
   }
 
-  return tx.order.update({
+  const completedOrder = await tx.order.update({
     where: { id: order.id },
 
     data: {
@@ -107,4 +108,8 @@ export const fulfillPaidOrder = async (tx, order, paidAt) => {
       payments: true,
     },
   });
+
+  await queuePaymentReceipt(tx, completedOrder);
+
+  return completedOrder;
 };
