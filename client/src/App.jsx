@@ -41,6 +41,7 @@ import Landing from "./pages/public/Landing";
 import Login from "./pages/public/Login";
 import Register from "./pages/public/Register";
 import ForgotPassword from "./pages/public/ForgotPassword";
+import ResetPassword from "./pages/public/ResetPassword";
 import Schedule from "./pages/public/Schedule";
 import BookClass from "./pages/public/BookClass";
 import BookingSuccess from "./pages/public/BookingSuccess";
@@ -349,6 +350,7 @@ function AppRoutes() {
           <Route path="/register" element={<Register />} />
 
           <Route path="/forgot-password" element={<ForgotPassword />} />
+          <Route path="/reset-password" element={<ResetPassword />} />
 
           {/* ACCESS DENIED */}
 

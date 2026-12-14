@@ -83,6 +83,25 @@ export function AuthProvider({ children }) {
   // LOGOUT
   // ==========================================
 
+  const forgotPassword = async (email) => {
+    const { data } = await api.post("/auth/forgot-password", {
+      email,
+    });
+
+    return data;
+  };
+
+  const resetPassword = async (token, password) => {
+    const { data } = await api.post("/auth/reset-password", {
+      token,
+      password,
+    });
+
+    setUser(null);
+
+    return data;
+  };
+
   const signOut = async () => {
     await api.post("/auth/logout");
 
@@ -101,6 +120,8 @@ export function AuthProvider({ children }) {
         signIn,
         register,
         updateProfile,
+        forgotPassword,
+        resetPassword,
         signOut,
       }}
     >

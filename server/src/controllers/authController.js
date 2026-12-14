@@ -1,3 +1,12 @@
+import { z } from "zod";
+import { setTimeout as delay } from "node:timers/promises";
+
+import {
+  requestPasswordReset,
+  resetPassword as performPasswordReset,
+  sendWelcomeEmail,
+} from "../services/passwordRecoveryService.js";
+
 import { Prisma } from "@prisma/client";
 
 import { registerSchema, loginSchema } from "../validators/authValidator.js";
@@ -29,6 +38,11 @@ export const register = async (req, res, next) => {
     }
 
     const user = await registerUserService(result.data);
+
+    // Email failure must not undo a successful registration.
+    void sendWelcomeEmail(user).catch(() => {
+      console.error("[Account] Welcome email unavailable.");
+    });
 
     return res.status(201).json({
       success: true,
@@ -125,4 +139,83 @@ const zodErrors = (error) => {
 
     return errors;
   }, {});
+};
+
+
+const forgotPasswordSchema = z.object({
+  email: z.string().trim().email().max(254)
+    .transform(value => value.toLowerCase()),
+}).strict();
+
+const resetPasswordSchema = z.object({
+  token: z.string().regex(/^[a-f0-9]{64}$/),
+  password: z.string().min(12).max(72)
+    .refine(value => Buffer.byteLength(value, "utf8") <= 72),
+}).strict();
+
+export const forgotPassword = async (req, res) => {
+  res.set("Cache-Control", "no-store");
+
+  const result = forgotPasswordSchema.safeParse(req.body);
+
+  if (!result.success) {
+    return res.status(400).json({
+      success: false,
+      message: "Enter a valid email address.",
+    });
+  }
+
+  // Keep provider latency outside the public response.
+  // Do not reveal whether the account exists.
+  void requestPasswordReset(result.data.email).catch(() => {
+    console.error("[Account] Recovery request unavailable.");
+  });
+
+  await delay(500);
+
+  return res.status(202).json({
+    success: true,
+    message:
+      "If an eligible account exists, password reset instructions will be sent to its email address.",
+  });
+};
+
+export const resetPassword = async (req, res, next) => {
+  res.set("Cache-Control", "no-store");
+
+  const result = resetPasswordSchema.safeParse(req.body);
+
+  if (!result.success) {
+    return res.status(400).json({
+      success: false,
+      message: "Invalid reset link or password.",
+    });
+  }
+
+  try {
+    const success = await performPasswordReset(
+      result.data.token,
+      result.data.password
+    );
+
+    if (!success) {
+      return res.status(400).json({
+        success: false,
+        message: "Invalid or expired reset link.",
+      });
+    }
+
+    clearSessionCookie(res);
+
+    return res.json({
+      success: true,
+      message: "Password updated successfully.",
+    });
+  } catch {
+    // Avoid exposing credentials through error logging.
+    return res.status(500).json({
+      success: false,
+      message: "Unable to reset password.",
+    });
+  }
 };

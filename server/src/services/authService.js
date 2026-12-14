@@ -62,13 +62,38 @@ export const loginUserService = async ({ email, password }) => {
 
   const expiresAt = new Date(Date.now() + SESSION_DURATION_MS);
 
-  await prisma.session.create({
-    data: {
-      userId: user.id,
-      tokenHash,
-      expiresAt,
-    },
+  const sessionCreated = await prisma.$transaction(async (tx) => {
+    // Lock the account while checking credentials and creating a session.
+    const rows = await tx.$queryRaw`
+      SELECT "passwordHash", "isActive", "email"
+      FROM "User"
+      WHERE "id" = ${user.id}
+      FOR UPDATE
+    `;
+
+    const current = rows[0];
+
+    if (
+      !current ||
+      !current.isActive ||
+      current.passwordHash !== user.passwordHash ||
+      current.email !== user.email
+    ) {
+      return false;
+    }
+
+    await tx.session.create({
+      data: {
+        userId: user.id,
+        tokenHash,
+        expiresAt,
+      },
+    });
+
+    return true;
   });
+
+  if (!sessionCreated) return null;
 
   const { passwordHash, ...safeUser } = user;
 
