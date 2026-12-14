@@ -1,5 +1,5 @@
 import prisma from "../lib/prisma.js";
-import {getStripeClient, retrieveStripeCheckoutSession} from "./stripeService.js";
+import {getStripeClient, retrieveStripeCheckoutSession, findExistingStripeSession} from "./stripeService.js";
 import {recoverStripeCheckout} from "./stripeRecoveryService.js";
 import {expireUnstartedOrder} from "./stripeExpirationService.js";
 import {prepareStripeSession} from "./stripeSessionService.js";
@@ -40,11 +40,60 @@ export async function recoverOrder(orderId,userId,action) {
   if (order.payments.length > 1) throw new Error("Manual review required");
   const payment=order.payments[0];
   if (!payment && action === "cancel") {await expireUnstartedOrder(orderId,userId);return {order:{id:orderId,status:"EXPIRED",paymentStatus:"FAILED"}};}
-  if (!payment?.stripeCheckoutSessionId) {
-    if (action === "cancel") throw new Error("Uncertain session; resume or contact studio");
-    return prepareStripeSession(orderId,userId);
+  let id = payment?.stripeCheckoutSessionId;
+
+  if (!id && payment) {
+    if (
+      payment.provider !== "STRIPE" ||
+      payment.isLiveMode !== false ||
+      payment.status !== "PENDING" ||
+      payment.amountCents !== order.totalCents ||
+      payment.currency !== "USD" ||
+      payment.refundedCents !== 0 ||
+      payment.paidAt ||
+      payment.stripePaymentIntentId ||
+      order.paymentStatus !== "UNPAID" ||
+      order.paidCents !== 0 ||
+      order.refundedCents !== 0
+    ) {
+      throw new Error("Payment requires manual review.");
+    }
+
+    const recovered = await findExistingStripeSession(order);
+
+    if (recovered) {
+      const attached = await prisma.payment.updateMany({
+        where: {
+          id: payment.id,
+          orderId,
+          provider: "STRIPE",
+          status: "PENDING",
+          isLiveMode: false,
+          OR: [
+            { stripeCheckoutSessionId: null },
+            { stripeCheckoutSessionId: recovered.id }
+          ]
+        },
+        data: {
+          stripeCheckoutSessionId: recovered.id
+        }
+      });
+
+      if (attached.count !== 1) {
+        throw new Error("Payment changed during recovery.");
+      }
+
+      id = recovered.id;
+    }
   }
-  const id=payment.stripeCheckoutSessionId;
+
+  if (!id) {
+    if (action === "cancel") {
+      throw new Error("Uncertain session; contact studio for reconciliation.");
+    }
+
+    return prepareStripeSession(orderId, userId);
+  }
   const session=await retrieveStripeCheckoutSession(id);
   if (session.id!==id || session.livemode!==false || session.mode!=="payment" || session.client_reference_id!==orderId || session.metadata?.orderId!==orderId || session.amount_total!==order.totalCents || session.currency!=="usd" || payment.provider!=="STRIPE" || payment.isLiveMode!==false) throw new Error("Payment mismatch");
   if(action==="cancel" && session.status==="open" && session.payment_status==="unpaid") {

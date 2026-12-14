@@ -56,4 +56,65 @@ export const verifyStripeWebhook = (body, signature) => {
   return getStripeClient().webhooks.constructEvent(body, signature, secret);
 };
 
+export async function findExistingStripeSession(order) {
+  const stripe = getStripeClient();
+
+  const account = await stripe.accounts.retrieve();
+  const balance = await stripe.balance.retrieve();
+
+  if (
+    account.id !== "acct_1UjubUD7qBb469dZ" ||
+    balance.livemode !== false
+  ) {
+    throw new Error("Unexpected Stripe sandbox account.");
+  }
+
+  const matches = [];
+  let inspected = 0;
+
+  const sessions = stripe.checkout.sessions.list({
+    created: {
+      gte: Math.floor(order.createdAt.getTime() / 1000) - 60
+    },
+    limit: 100
+  });
+
+  for await (const session of sessions) {
+    inspected++;
+
+    if (inspected > 10000) {
+      throw new Error("Session search requires manual review.");
+    }
+
+    if (
+      session.metadata?.orderId === order.id ||
+      session.client_reference_id === order.id
+    ) {
+      matches.push(session);
+    }
+  }
+
+  if (matches.length > 1) {
+    throw new Error("Multiple Stripe sessions require manual review.");
+  }
+
+  if (!matches.length) return null;
+
+  const session = matches[0];
+
+  if (
+    !session.id.startsWith("cs_test_") ||
+    session.livemode !== false ||
+    session.mode !== "payment" ||
+    session.metadata?.orderId !== order.id ||
+    session.client_reference_id !== order.id ||
+    session.amount_total !== order.totalCents ||
+    session.currency !== "usd"
+  ) {
+    throw new Error("Recovered session does not match order.");
+  }
+
+  return session;
+}
+
 export { verifyPaidSession };
