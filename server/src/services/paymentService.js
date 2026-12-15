@@ -109,6 +109,8 @@ export const recordManualPayment = async (input, staffId) => {
         if (existing) {
           if (
             existing.provider !== "MANUAL" ||
+            existing.isLiveMode !== !environment.isTest ||
+            existing.status !== "SUCCEEDED" ||
             existing.metadata?.requestHash !== requestHash
           ) {
             throw new CheckoutError(
@@ -182,8 +184,9 @@ export const recordManualPayment = async (input, staffId) => {
             where: {
               provider: "MANUAL",
               method: data.method,
-              externalReference: data.externalReference,
+              externalReference: { equals: data.externalReference, mode: "insensitive" },
               status: "SUCCEEDED",
+              isLiveMode: !environment.isTest,
             },
           });
 

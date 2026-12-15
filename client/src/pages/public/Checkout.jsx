@@ -39,7 +39,7 @@ export default function Checkout() {
   const [session, setSession] = useState(null);
   const onComplete = useCallback(() => { if (session?.sessionId) navigate("/checkout/success?session_id=" + encodeURIComponent(session.sessionId)); }, [session?.sessionId, navigate]);
 
-  const [paymentMethod, setPaymentMethod] = useState(embeddedReady ? "ONLINE" : "PAY_AT_STUDIO");
+  const [paymentMethod, setPaymentMethod] = useState(import.meta.env.VITE_STRIPE_CHECKOUT_ENABLED === "true" && embeddedReady ? "ONLINE" : "PAY_AT_STUDIO");
 
   const lock = useRef(false);
 
@@ -88,7 +88,7 @@ export default function Checkout() {
       return;
     }
 
-    if ((member || selectedMethod === "ONLINE") && !user) {
+    if ((member || ["ONLINE", "ZELLE"].includes(selectedMethod)) && !user) {
       setError("Please sign in to continue.");
       return;
     }
@@ -98,7 +98,7 @@ export default function Checkout() {
       return;
     }
 
-    if (selectedMethod === "ONLINE" && !embeddedReady) { setError("Stripe sandbox key is missing."); return; }
+    if (selectedMethod === "ONLINE" && !onlineAvailable) { setError("Online payment is currently unavailable."); return; }
     lock.current = true;
     setBusy(true);
     setError("");
@@ -250,7 +250,7 @@ export default function Checkout() {
             )}
             {zelleAvailable && <label className="flex items-center gap-3"><input type="radio" name="paymentMethod" checked={selectedMethod === "ZELLE"} onChange={()=>setPaymentMethod("ZELLE")} /> Zelle (manual verification)</label>}
           </fieldset>
-          {selectedMethod === "ZELLE" && <p className="rounded-xl border border-amber-600 p-4">Sandbox only — do not send money. After placing your order, you will receive the payment instructions and reference.</p>}
+          {selectedMethod === "ZELLE" && <p className="rounded-xl border border-amber-600 p-4">Test mode only. Do not send money. Your reservation remains pending until staff verify payment. Your order reference will appear on the next page.</p>}
           {error && <ErrorText message={error} />}
 
           {selectedMethod === "ONLINE" && !user && (

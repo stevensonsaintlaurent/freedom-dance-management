@@ -209,10 +209,10 @@ export default function CheckoutSuccess() {
           </div>
         )}
 
-        {!sessionId && order?.paymentMethod === "ZELLE" && order.paymentStatus === "UNPAID" && <section className="rounded-xl border border-amber-600 p-5 space-y-3"><h2 className="font-bold">Zelle — awaiting verification</h2><p>Sandbox demonstration only. Do not send real money.</p><p>Recipient email: freedomdancelasvegas@gmail.com</p><p>Amount: {money(order.totalCents)}</p><p>Memo: {order.reference}</p><p>Staff must verify receipt before confirming your reservation.</p></section>}
-        {!sessionId && order?.paymentStatus === "UNPAID" && order.paymentMethod !== "ZELLE" && (
+        {!sessionId && order?.paymentMethod === "ZELLE" && order.paymentStatus === "UNPAID" && order.status === "PENDING" && <section className="rounded-xl border border-amber-600 p-5 space-y-3"><h2 className="font-bold">Zelle — awaiting verification</h2><p>Sandbox demonstration only. Do not send real money.</p><p>Recipient email: freedomdancelasvegas@gmail.com</p><p>Amount: {money(order.totalCents)}</p><p>Memo: {order.reference}</p><p>Your order is pending, not confirmed. Staff must verify the full payment before activating your membership or confirming your reservation.</p></section>}
+        {!sessionId && order?.paymentStatus === "UNPAID" && order.paymentMethod === "PAY_AT_STUDIO" && order.status === "PENDING" && (
           <p className="text-amber-400">
-            Payment is due at the studio. Your paid classes or membership will
+            Payment is due at the studio. Your reservation is pending. Your classes or membership will
             be confirmed after payment.
           </p>
         )}
