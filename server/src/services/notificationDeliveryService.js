@@ -26,7 +26,7 @@ const getEnabledChannels = () => {
 
   const channels = [];
 
-  if (process.env.EMAIL_ENABLED === "true") {
+  if (environment.emailEnabled && environment.notificationWorkerEnabled) {
     channels.push("EMAIL");
   }
 
@@ -324,9 +324,18 @@ export const processNotificationDelivery = async (id) => {
       ?.trim()
       .toLowerCase();
 
+  const cutoffValue =
+    process.env.NOTIFICATION_WORKER_CREATED_AFTER?.trim();
+
+  const cutoff = new Date(cutoffValue || "");
+
   if (
-    controlledRecipient &&
-    candidate.recipient?.trim().toLowerCase() !== controlledRecipient
+    !controlledRecipient ||
+    !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(controlledRecipient) ||
+    !cutoffValue ||
+    !Number.isFinite(cutoff.getTime()) ||
+    candidate.recipient?.trim().toLowerCase() !== controlledRecipient ||
+    candidate.createdAt < cutoff
   ) {
     return { status: "SKIPPED" };
   }
@@ -344,6 +353,8 @@ export const processNotificationDelivery = async (id) => {
       },
 
       attemptCount: candidate.attemptCount,
+      recipient: candidate.recipient,
+      createdAt: { gte: cutoff },
 
       scheduledAt: { lte: now },
       nextAttemptAt: { lte: now },
@@ -601,6 +612,26 @@ export const processPendingNotifications = async ({
   ) {
     throw new Error(
       "Batch processing requires a recipient and valid creation cutoff.",
+    );
+  }
+
+  const configuredRecipient =
+    process.env.NOTIFICATION_WORKER_TEST_RECIPIENT
+      ?.trim()
+      .toLowerCase();
+
+  const configuredCutoff = new Date(
+    process.env.NOTIFICATION_WORKER_CREATED_AFTER || ""
+  );
+
+  if (
+    !configuredRecipient ||
+    !Number.isFinite(configuredCutoff.getTime()) ||
+    recipient.trim().toLowerCase() !== configuredRecipient ||
+    createdAfter < configuredCutoff
+  ) {
+    throw new Error(
+      "Requested batch is outside controlled delivery scope."
     );
   }
 
