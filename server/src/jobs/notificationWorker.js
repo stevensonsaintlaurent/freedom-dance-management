@@ -154,7 +154,7 @@ export const startNotificationWorker = () => {
   }
 
   // Preserve notification creation cutoff.
-  const cutoff = process.env.NOTIFICATION_WORKER_CREATED_AFTER?.trim();
+  const cutoff = environment.controlledEmailCreatedAfter;
 
   createdAfter = new Date(cutoff || "invalid");
 

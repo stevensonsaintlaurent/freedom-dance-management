@@ -306,6 +306,10 @@ export const environment = Object.freeze({
     ? "disabled"
     : process.env.FDS_EMAIL_MODE || "disabled",
 
+  controlledEmailCreatedAfter:
+    process.env.NODE_ENV === "test"
+      ? null
+      : process.env.NOTIFICATION_WORKER_CREATED_AFTER?.trim() || null,
   controlledEmailRecipient: isTest
     ? null
     : process.env.NOTIFICATION_WORKER_TEST_RECIPIENT
@@ -322,5 +326,41 @@ export const environment = Object.freeze({
 
   paymentsEnabled: isTest ? stripeSandbox : process.env.PAYMENTS_ENABLED === "true",
 });
+
+if (environment.emailEnabled) {
+  if (
+    environment.emailMode !== "controlled" ||
+    environment.controlledEmailRecipient !==
+      "freedomdancelasvegas@gmail.com"
+  ) {
+    throw new Error(
+      "Controlled email approval is required in every environment."
+    );
+  }
+
+  const cutoff = environment.controlledEmailCreatedAfter;
+
+  if (
+    typeof cutoff !== "string" ||
+    !/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,3})?Z$/.test(cutoff) ||
+    !Number.isFinite(Date.parse(cutoff))
+  ) {
+    throw new Error("Valid UTC email cutoff is required.");
+  }
+
+  if (
+    !process.env.RESEND_API_KEY?.startsWith("re_") ||
+    !process.env.EMAIL_FROM?.trim()
+  ) {
+    throw new Error("Email provider configuration is incomplete.");
+  }
+}
+
+if (
+  environment.notificationWorkerEnabled &&
+  !environment.emailEnabled
+) {
+  throw new Error("Notification worker requires email delivery.");
+}
 
 export default environment;

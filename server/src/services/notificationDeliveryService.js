@@ -40,8 +40,8 @@ const getEnabledChannels = () => {
 // UPDATE OWNED DELIVERY
 // ==========================================
 
-const updateDelivery = async (delivery, data) => {
-  return prisma.notificationDelivery.updateMany({
+const updateDelivery = async (delivery, data, db = prisma) => {
+  return db.notificationDelivery.updateMany({
     where: {
       id: delivery.id,
       status: "PROCESSING",
@@ -60,11 +60,11 @@ const updateDelivery = async (delivery, data) => {
 // CANCEL DELIVERY
 // ==========================================
 
-const cancelDelivery = async (delivery, reason) => {
+const cancelDelivery = async (delivery, reason, db = prisma) => {
   const saved = await updateDelivery(delivery, {
     status: "CANCELLED",
     lastError: reason,
-  });
+  }, db);
 
   if (saved.count !== 1) return { status: "REVIEW_REQUIRED" };
 
@@ -78,8 +78,8 @@ const cancelDelivery = async (delivery, reason) => {
 // VALIDATE BEFORE SENDING
 // ==========================================
 
-const validateDelivery = async (delivery) => {
-  if (delivery.payload?.isTest === true) {
+const validateDelivery = async (delivery, db = prisma, simulation = false) => {
+  if (delivery.payload?.isTest === true && !simulation) {
     return "Test notification must never be delivered.";
   }
 
@@ -94,7 +94,7 @@ const validateDelivery = async (delivery) => {
       return "Missing customer order.";
     }
 
-    const order = await prisma.order.findUnique({
+    const order = await db.order.findUnique({
       where: { id: delivery.orderId },
       include: {
         items: {
@@ -142,7 +142,7 @@ const validateDelivery = async (delivery) => {
       return "Missing membership information.";
 
     const subscription =
-      await prisma.membershipSubscription.findUnique({
+      await db.membershipSubscription.findUnique({
         where: { id: delivery.payload.subscriptionId },
       });
 
@@ -245,13 +245,13 @@ const validateDelivery = async (delivery) => {
     }
 
     const [studioCancellation, classCancellation] = await Promise.all([
-      prisma.studioCancellation.findUnique({
+      db.studioCancellation.findUnique({
         where: {
           classDate: booking.classDate,
         },
       }),
 
-      prisma.classCancellation.findUnique({
+      db.classCancellation.findUnique({
         where: {
           weeklyClassId_classDate: {
             weeklyClassId: booking.weeklyClassId,
@@ -303,15 +303,20 @@ const validateDelivery = async (delivery) => {
 // PROCESS ONE NOTIFICATION
 // ==========================================
 
-export const processNotificationDelivery = async (id) => {
+const processDeliveryInternal = async (
+  id,
+  db,
+  sender,
+  simulation = false
+) => {
   const now = new Date();
-  const channels = getEnabledChannels();
+  const channels = simulation ? ["EMAIL"] : getEnabledChannels();
 
   if (!channels.length) {
     return { status: "SKIPPED" };
   }
 
-  const candidate = await prisma.notificationDelivery.findUnique({
+  const candidate = await db.notificationDelivery.findUnique({
     where: { id },
   });
 
@@ -319,13 +324,22 @@ export const processNotificationDelivery = async (id) => {
     return { status: "SKIPPED" };
   }
 
-  const controlledRecipient =
-    process.env.NOTIFICATION_WORKER_TEST_RECIPIENT
-      ?.trim()
-      .toLowerCase();
+  if (
+    simulation &&
+    (
+      candidate.payload?.isTest !== true ||
+      !candidate.recipient?.endsWith("@example.invalid")
+    )
+  ) {
+    return { status: "SKIPPED" };
+  }
+
+  const controlledRecipient = simulation
+    ? candidate.recipient
+    : environment.controlledEmailRecipient;
 
   const cutoffValue =
-    process.env.NOTIFICATION_WORKER_CREATED_AFTER?.trim();
+    simulation ? "2000-01-01T00:00:00Z" : environment.controlledEmailCreatedAfter;
 
   const cutoff = new Date(cutoffValue || "");
 
@@ -343,7 +357,7 @@ export const processNotificationDelivery = async (id) => {
   const lockToken = randomUUID();
 
   // Claim the record atomically.
-  const claimed = await prisma.notificationDelivery.updateMany({
+  const claimed = await db.notificationDelivery.updateMany({
     where: {
       id,
       channel: { in: channels },
@@ -376,7 +390,7 @@ export const processNotificationDelivery = async (id) => {
     return { status: "SKIPPED" };
   }
 
-  const delivery = await prisma.notificationDelivery.findUnique({
+  const delivery = await db.notificationDelivery.findUnique({
     where: { id },
 
     include: {
@@ -403,10 +417,10 @@ export const processNotificationDelivery = async (id) => {
   let acceptedResult;
 
   try {
-    const invalidReason = await validateDelivery(delivery);
+    const invalidReason = await validateDelivery(delivery, db, simulation);
 
     if (invalidReason) {
-      return await cancelDelivery(delivery, invalidReason);
+      return await cancelDelivery(delivery, invalidReason, db);
     }
 
     // Use the current booking status instead of
@@ -430,7 +444,7 @@ export const processNotificationDelivery = async (id) => {
 
     // Recheck ownership immediately before sending.
 
-    const ownership = await prisma.notificationDelivery.findFirst({
+    const ownership = await db.notificationDelivery.findFirst({
       where: {
         id,
         status: "PROCESSING",
@@ -449,7 +463,7 @@ export const processNotificationDelivery = async (id) => {
     // immediately before contacting the email provider.
 
     if (delivery.payload?.audience === "STAFF") {
-      const currentUser = await prisma.user.findUnique({
+      const currentUser = await db.user.findUnique({
         where: {
           id: delivery.userId,
         },
@@ -468,34 +482,31 @@ export const processNotificationDelivery = async (id) => {
       if (!currentUser || !currentUser.isActive) {
         return await cancelDelivery(
           delivery,
-          "Staff account is no longer active.",
-        );
+          "Staff account is no longer active.", db);
       }
 
       if (currentUser.email !== delivery.recipient) {
         return await cancelDelivery(
           delivery,
-          "Staff email address has changed.",
-        );
+          "Staff email address has changed.", db);
       }
 
       if (currentUser.notificationPreference?.emailEnabled === false) {
         return await cancelDelivery(
           delivery,
-          "Email notifications are disabled.",
-        );
+          "Email notifications are disabled.", db);
       }
 
       if (
         delivery.type === "CLASS_REMINDER" &&
         currentUser.notificationPreference?.remindersEnabled === false
       ) {
-        return await cancelDelivery(delivery, "Class reminders are disabled.");
+        return await cancelDelivery(delivery, "Class reminders are disabled.", db);
       }
     }
 
     providerAttempted = true;
-    const result = await sendEmail({
+    const result = await sender({
       to: delivery.recipient,
       ...template,
       idempotencyKey: `fds-notification-${delivery.id}`,
@@ -506,7 +517,7 @@ export const processNotificationDelivery = async (id) => {
       const saved = await updateDelivery(delivery, {
         status: "PENDING",
         attemptCount: { decrement: 1 },
-      });
+      }, db);
       if (saved.count !== 1) return { status: "REVIEW_REQUIRED" };
 
       return { status: "SKIPPED" };
@@ -527,7 +538,7 @@ export const processNotificationDelivery = async (id) => {
 
       sentAt: new Date(),
       lastError: null,
-    });
+    }, db);
 
     if (saved.count !== 1) {
       throw new Error(
@@ -541,7 +552,7 @@ export const processNotificationDelivery = async (id) => {
     // Keep the record out of the retry queue until manually reconciled.
     if (providerAttempted || providerAccepted) {
       try {
-        await prisma.notificationDelivery.updateMany({
+        await db.notificationDelivery.updateMany({
           where: { id, status: "PROCESSING", lockToken },
           data: {
             provider: "RESEND",
@@ -570,7 +581,7 @@ export const processNotificationDelivery = async (id) => {
       ),
 
       nextAttemptAt: new Date(Date.now() + delay),
-    });
+    }, db);
 
     if (saved.count !== 1) return { status: "REVIEW_REQUIRED" };
     return {
@@ -583,6 +594,95 @@ export const processNotificationDelivery = async (id) => {
 // PROCESS PENDING NOTIFICATIONS
 // ==========================================
 
+
+export const processNotificationDelivery = async (id) =>
+  processDeliveryInternal(id, prisma, sendEmail, false);
+
+const simulationTransactions = new WeakSet();
+
+export const withNotificationSimulation = async (callback) => {
+  if (
+    !environment.isTest ||
+    environment.emailEnabled ||
+    environment.notificationWorkerEnabled ||
+    typeof callback !== "function"
+  ) {
+    throw new Error("Isolated notification simulation required.");
+  }
+
+  const rollback = new Error("SIMULATION_ROLLBACK");
+  let result;
+
+  try {
+    await prisma.$transaction(async tx => {
+      const [database] = await tx.$queryRaw`
+        SELECT current_database() AS name,
+               current_user AS username,
+               host(inet_server_addr()) AS host
+      `;
+
+      if (
+        database.name !== "freedom_dance_studio_test" ||
+        database.username !== "freedom_test_user" ||
+        database.host !== "127.0.0.1"
+      ) {
+        throw new Error("Simulation database safety check failed.");
+      }
+
+      simulationTransactions.add(tx);
+
+      try {
+        result = await callback(tx);
+      } finally {
+        simulationTransactions.delete(tx);
+      }
+
+      throw rollback;
+    }, {
+      maxWait: 10000,
+      timeout: 60000,
+    });
+
+    throw new Error("Simulation rollback did not occur.");
+
+  } catch (error) {
+    if (error !== rollback) throw error;
+  }
+
+  return result;
+};
+
+export const simulateNotificationDelivery = async (id, tx, mockSender) => {
+  if (!environment.isTest) {
+    throw new Error("Simulation requires local test mode.");
+  }
+
+  if (
+    !tx ||
+    tx === prisma ||
+    !simulationTransactions.has(tx) ||
+    typeof mockSender !== "function" ||
+    mockSender === sendEmail
+  ) {
+    throw new Error("Simulation requires a transaction and mock sender.");
+  }
+
+  const [database] = await tx.$queryRaw`
+    SELECT current_database() AS name,
+           current_user AS username,
+           host(inet_server_addr()) AS host
+  `;
+
+  if (
+    database.name !== "freedom_dance_studio_test" ||
+    database.username !== "freedom_test_user" ||
+    database.host !== "127.0.0.1"
+  ) {
+    throw new Error("Simulation database safety check failed.");
+  }
+
+  return processDeliveryInternal(id, tx, mockSender, true);
+};
 export const processPendingNotifications = async ({
   recipient,
   limit = BATCH_SIZE,
@@ -616,12 +716,10 @@ export const processPendingNotifications = async ({
   }
 
   const configuredRecipient =
-    process.env.NOTIFICATION_WORKER_TEST_RECIPIENT
-      ?.trim()
-      .toLowerCase();
+    environment.controlledEmailRecipient;
 
   const configuredCutoff = new Date(
-    process.env.NOTIFICATION_WORKER_CREATED_AFTER || ""
+    environment.controlledEmailCreatedAfter|| ""
   );
 
   if (
