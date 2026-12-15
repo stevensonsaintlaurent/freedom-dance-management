@@ -131,22 +131,21 @@ export const startNotificationWorker = () => {
   }
 
   // Check whether the worker is enabled.
-  if (process.env.NOTIFICATION_WORKER_ENABLED !== "true") {
+  if (!environment.notificationWorkerEnabled) {
     console.log("[Notification Worker] Disabled.");
 
     return false;
   }
 
   // Check whether email delivery is enabled.
-  if (process.env.EMAIL_ENABLED !== "true") {
+  if (!environment.emailEnabled) {
     console.log("[Notification Worker] Email delivery disabled.");
 
     return false;
   }
 
   // Preserve controlled recipient restrictions.
-  testRecipient =
-    process.env.NOTIFICATION_WORKER_TEST_RECIPIENT?.trim().toLowerCase();
+  testRecipient = environment.controlledEmailRecipient;
 
   if (!testRecipient || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(testRecipient)) {
     console.error("[Notification Worker] A valid test recipient is required.");

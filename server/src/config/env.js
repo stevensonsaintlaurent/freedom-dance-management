@@ -225,14 +225,12 @@ if (process.env.NODE_ENV === "production") {
     throw new Error("Invalid production database.");
   }
 
-  // External integrations remain disabled until verified.
+  // Keep unapproved integrations disabled.
   for (const flag of [
-    "EMAIL_ENABLED",
     "SMS_ENABLED",
     "AI_ENABLED",
     "STRIPE_ENABLED",
-    "PAYMENTS_ENABLED",
-    "NOTIFICATION_WORKER_ENABLED"
+    "PAYMENTS_ENABLED"
   ]) {
     if (process.env[flag] === "true") {
       throw new Error(`Production integration not approved: ${flag}`);
@@ -240,7 +238,55 @@ if (process.env.NODE_ENV === "production") {
     process.env[flag] = "false";
   }
 
-  removeExternalCredentials();
+  const emailRequested =
+    process.env.EMAIL_ENABLED === "true";
+
+  const workerRequested =
+    process.env.NOTIFICATION_WORKER_ENABLED === "true";
+
+  if (workerRequested && !emailRequested) {
+    throw new Error("Notification worker requires email delivery.");
+  }
+
+  if (emailRequested) {
+    if (process.env.FDS_EMAIL_MODE !== "controlled") {
+      throw new Error("Controlled email approval is required.");
+    }
+
+    const recipient =
+      process.env.NOTIFICATION_WORKER_TEST_RECIPIENT
+        ?.trim().toLowerCase();
+
+    if (recipient !== "freedomdancelasvegas@gmail.com") {
+      throw new Error("Invalid controlled email recipient.");
+    }
+
+    const cutoff =
+      process.env.NOTIFICATION_WORKER_CREATED_AFTER?.trim();
+
+    if (
+      !cutoff ||
+      !/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{3})?Z$/.test(cutoff) ||
+      !Number.isFinite(new Date(cutoff).getTime())
+    ) {
+      throw new Error("Valid UTC email cutoff is required.");
+    }
+
+    if (
+      !process.env.RESEND_API_KEY?.startsWith("re_") ||
+      !process.env.EMAIL_FROM?.trim()
+    ) {
+      throw new Error("Email provider configuration is incomplete.");
+    }
+
+    process.env.NOTIFICATION_WORKER_TEST_RECIPIENT = recipient;
+    process.env.NOTIFICATION_WORKER_CREATED_AFTER = cutoff;
+  }
+
+  for (const key of externalCredentialKeys) {
+    if (emailRequested && key === "RESEND_API_KEY") continue;
+    delete process.env[key];
+  }
 }
 export const environment = Object.freeze({
   nodeEnv: process.env.NODE_ENV || "development",
@@ -255,6 +301,15 @@ export const environment = Object.freeze({
   clientUrl: process.env.CLIENT_URL || "http://localhost:5173",
 
   emailEnabled: !isTest && process.env.EMAIL_ENABLED === "true",
+
+  emailMode: isTest
+    ? "disabled"
+    : process.env.FDS_EMAIL_MODE || "disabled",
+
+  controlledEmailRecipient: isTest
+    ? null
+    : process.env.NOTIFICATION_WORKER_TEST_RECIPIENT
+        ?.trim().toLowerCase() || null,
 
   smsEnabled: !isTest && process.env.SMS_ENABLED === "true",
 

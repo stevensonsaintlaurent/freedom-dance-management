@@ -70,9 +70,17 @@ export const sendEmail = async ({
   }
 
   const controlledRecipient =
-    process.env.NOTIFICATION_WORKER_TEST_RECIPIENT
-      ?.trim()
-      .toLowerCase();
+    environment.controlledEmailRecipient;
+
+  if (
+    environment.isProduction &&
+    (
+      environment.emailMode !== "controlled" ||
+      !controlledRecipient
+    )
+  ) {
+    throw new Error("Production email delivery is not approved.");
+  }
 
   if (
     controlledRecipient &&
