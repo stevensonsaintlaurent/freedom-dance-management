@@ -3,12 +3,12 @@
 > **Project status:** In development  
 > **Started:** November 16, 2026  
 > **Developer:** Stevenson  
-> **Current phase:** Phase 7 — Payments and memberships (Batch B integration testing)  
-> **Next task:** Step 10.9.10: restore backend connectivity on port 5001, then run the 20 HTTP integration tests.  
-> **Last updated:** December 5, 2026  
-> **Milestones:** 7 of 14 verified within current scope; milestone 8 in final testing.
+> **Current phase:** Phase 7 — Stripe sandbox integration, recovery and membership regression  
+> **Next task:** Verify frontend Stripe sandbox configuration, then test a new unpaid application checkout and genuine Stripe expiration webhook.  
+> **Last updated:** December 17, 2026  
+> **Milestones:** 7 of 14 historically verified within scope; additional milestones partially verified. Not production-ready.
 
-A full-stack studio management application for dancers, instructors, managers, and administrators. Build and test this application separately from the existing [Freedom Dance Studio website](https://vegasfreedomdancestudio.com/), then consider connecting it at `app.vegasfreedomdancestudio.com`.
+A full-stack studio management application for dancers, instructors, managers, and administrators. Build and test this application separately from the existing [Freedom Dance Studio website](https://vegasfreedomdancestudio.com/), then deploy the validated replacement on the existing `vegasfreedomdancestudio.com` domain. Keep the current public site online until cutover.
 
 ## Project in Action
 
@@ -32,22 +32,22 @@ A full-stack studio management application for dancers, instructors, managers, a
 
 ## 2) Technology Stack
 
-| Layer                         | Technology                                             |
-| ----------------------------- | ------------------------------------------------------ |
-| Frontend                      | React + Vite                                           |
-| Navigation                    | React Router                                           |
-| Styling                       | Tailwind CSS + shadcn/ui                               |
-| HTTP                          | Axios                                                  |
-| Frontend authentication state | React Context (`AuthContext`)                          |
-| Optional feature state        | Redux Toolkit + React Redux (planned; add when useful) |
-| Forms and validation          | React Hook Form + Zod                                  |
-| Backend                       | Node.js + Express                                      |
-| Database                      | PostgreSQL + Prisma                                    |
-| Database driver               | `pg` + `@prisma/adapter-pg`                            |
-| Authentication                | Secure HttpOnly cookie-based sessions                  |
-| Payments (planned)            | Stripe                                                 |
-| Email (planned)               | Resend                                                 |
-| SMS (planned)                 | Twilio                                                 |
+| Layer                          | Technology                                             |
+| ------------------------------ | ------------------------------------------------------ |
+| Frontend                       | React + Vite                                           |
+| Navigation                     | React Router                                           |
+| Styling                        | Tailwind CSS + shadcn/ui                               |
+| HTTP                           | Axios                                                  |
+| Frontend authentication state  | React Context (`AuthContext`)                          |
+| Optional feature state         | Redux Toolkit + React Redux (planned; add when useful) |
+| Forms and validation           | React Hook Form + Zod                                  |
+| Backend                        | Node.js + Express                                      |
+| Database                       | PostgreSQL + Prisma                                    |
+| Database driver                | `pg` + `@prisma/adapter-pg`                            |
+| Authentication                 | Secure HttpOnly cookie-based sessions                  |
+| Payments (sandbox implemented) | Stripe                                                 |
+| Email (planned)                | Resend                                                 |
+| SMS (planned)                  | Twilio                                                 |
 
 > This app does **not** use the Jobster tutorial's Create React App, styled-components, bearer tokens in localStorage, or Jobster API. The Jobster document is a _formatting and learning-style reference_, not the implementation for this project.
 
@@ -64,92 +64,115 @@ A full-stack studio management application for dancers, instructors, managers, a
 
 ---
 
-# Current Development Checkpoint — December 5, 2026
+# Current Development Checkpoint — December 17, 2026
 
 ## Milestone tracker
 
-| #   | Milestone                                 | Status                             |
-| --- | ----------------------------------------- | ---------------------------------- |
-| 1   | Database architecture                     | Verified within scope              |
-| 2   | Authentication and roles                  | Core verified                      |
-| 3   | Class scheduling and reservations         | Core verified                      |
-| 4   | Checkout pricing and validation           | Verified                           |
-| 5   | Order creation                            | Verified                           |
-| 6   | Manual payments and fulfillment           | Verified                           |
-| 7   | Membership catalog and management         | Core verified                      |
-| 8   | Membership purchasing and activation      | Service tests passed; HTTP pending |
-| 9   | Membership benefit redemption             | Pending                            |
-| 10  | Frontend Freedom Checkout and memberships | Pending                            |
-| 11  | Manager financial dashboard               | Pending                            |
-| 12  | Stripe integration                        | Pending                            |
-| 13  | Existing studio data integration          | Pending                            |
-| 14  | Production deployment                     | Pending                            |
+| #   | Milestone                                 | Status                                                                        |
+| --- | ----------------------------------------- | ----------------------------------------------------------------------------- |
+| 1   | Database architecture                     | Verified within scope                                                         |
+| 2   | Authentication and roles                  | Core verified                                                                 |
+| 3   | Class scheduling and reservations         | Core verified                                                                 |
+| 4   | Checkout pricing and validation           | Verified                                                                      |
+| 5   | Order creation                            | Verified                                                                      |
+| 6   | Manual payments and fulfillment           | Verified                                                                      |
+| 7   | Membership catalog and management         | Core verified                                                                 |
+| 8   | Membership purchasing and activation      | Service tests passed; HTTP pending                                            |
+| 9   | Membership benefit redemption             | Pending                                                                       |
+| 10  | Frontend Freedom Checkout and memberships | Checkout core verified; membership UI pending                                 |
+| 11  | Manager financial dashboard               | Pending                                                                       |
+| 12  | Stripe integration                        | Sandbox payment and signed webhook tracking verified; actual delivery pending |
+| 13  | Existing studio data integration          | Pending                                                                       |
+| 14  | Production deployment                     | Pending                                                                       |
 
-Seven of fourteen milestones are verified within their current scope. This is not an estimate of remaining time or production readiness.
+Seven of fourteen milestones were verified at the December 5 checkpoint within their current scope. Later partial progress is documented below; a fresh milestone audit is required. This is not an estimate of remaining time or production readiness.
 
 ## Verified test results
 
-| Batch                                      | Result                            |
-| ------------------------------------------ | --------------------------------- |
-| Checkout creation                          | 10/10 passed                      |
-| Manual payments and cancellation           | 13/13 passed                      |
-| Membership Batch A internal checks         | 7/7 passed                        |
-| Membership Batch B syntax and installation | 10/10 files verified              |
-| Batch B runtime imports                    | 11/11 passed                      |
-| Membership purchase and activation         | 26/26 passed                      |
-| Batch B HTTP integration                   | 0/20 executed; connection refused |
+| Batch                                      | Result                                     |
+| ------------------------------------------ | ------------------------------------------ |
+| Checkout creation                          | 10/10 passed                               |
+| Manual payments and cancellation           | 13/13 passed                               |
+| Membership Batch A internal checks         | 7/7 passed                                 |
+| Membership Batch B syntax and installation | 10/10 files verified                       |
+| Batch B runtime imports                    | 11/11 passed                               |
+| Membership purchase and activation         | 26/26 passed                               |
+| Batch B HTTP integration                   | 0/20 documented; connectivity now restored |
 
 The 26 membership tests covered pricing, guest rejection, account ownership, duplicate protection, payment authorization and amount validation, activation, participant access, entitlement allocation, billing, customer isolation, idempotency and unpaid cancellation. Do not rerun the state-changing suite blindly.
 
-### Last verified local database state
+### Historical database snapshot (December 5; not current counts)
 
-| Record                     |              Count |
-| -------------------------- | -----------------: |
-| Orders                     |                  4 |
-| Payments                   |                  2 |
-| Membership plans           |                  1 |
-| Subscriptions              |                  1 |
-| Participants               |                  1 |
-| Entitlements               |                  2 |
-| Membership billing records |                  1 |
-| Weekly class bookings      | 7 (prior baseline) |
+The earlier suite recorded 4 orders, 2 payments, 1 membership plan, 1 subscription, 1 participant, 2 entitlements, 1 billing record and 7 baseline weekly bookings. Later tests changed the database. Re-query before relying on counts. The synthetic $99 plan is not an official studio offering.
 
-No live payments or sent/delivered notifications were found by the functional suite. The synthetic $99 plan includes eight group classes and 60 private lesson minutes; it is not an official studio offering.
+## Resume here — December 17 checkpoint
 
-## Resume here — Step 10.9.10
+- [x] Backend connectivity restored; `/api/health` returned success, test environment, verified database, Stripe sandbox and payments enabled; all other external services disabled.
+- [x] Original $15 sandbox payment verified in Stripe and PostgreSQL: payment SUCCEEDED, order COMPLETED/PAID, item FULFILLED, class booking CONFIRMED.
+- [x] Correct customer can recover the payment and see confirmation after refresh. Empty cart observed; automatic nonempty-to-empty transition still needs a fresh test.
+- [x] Signed local webhook: invalid signature HTTP 400, valid HTTP 200, replay HTTP 200 with duplicate true.
+- [x] Database: exactly one IGNORED diagnostic event, attemptCount 1, processed timestamp set, locks cleared, no error.
+- [ ] Actual Stripe CLI delivery and business-event processing.
+- [ ] Original 20-test Batch B HTTP suite: connectivity restored, completion not documented. Review fixtures before rerunning.
 
-The latest HTTP attempts failed before the first test with `ECONNREFUSED 127.0.0.1:5001`. Database verification succeeded. Backend startup output has not been supplied, so the cause is not yet established.
+### Terminal layout (Windows PowerShell)
 
-Terminal 1 (keep running):
+| Terminal | Purpose       | Configuration                                                           |
+| -------- | ------------- | ----------------------------------------------------------------------- |
+| 1        | Frontend      | client, Vite localhost:5173; verify stripe-sandbox mode before checkout |
+| 2        | Backend       | server, NODE_ENV=test, port 5001; sandbox enabled only for Stripe tests |
+| 3        | Prisma Studio | verified local test database; previously port 51212                     |
+| 4        | Diagnostics   | read-only checks or explicitly scoped test scripts                      |
+| 5        | Stripe CLI    | authorized sandbox listener; keep running                               |
+
+Backend sandbox startup (Terminal 2):
 
 ```powershell
 cd D:\Projects\freedom-dance-management\server
 $env:NODE_ENV = "test"
-npm start
+$env:FDS_STRIPE_SANDBOX = "true"
+$env:FDS_SANDBOX_STRIPE_KEY = Read-Host "Stripe test secret key" -MaskInput
+$env:FDS_SANDBOX_WEBHOOK_SECRET = Read-Host "Current listener signing secret" -MaskInput
+try {
+    if ($env:FDS_SANDBOX_STRIPE_KEY -cnotmatch '^sk_test_' -or $env:FDS_SANDBOX_WEBHOOK_SECRET -cnotmatch '^whsec_') { throw "Invalid sandbox credentials" }
+    npm start
+} finally {
+    Remove-Item Env:FDS_SANDBOX_STRIPE_KEY -ErrorAction SilentlyContinue
+    Remove-Item Env:FDS_SANDBOX_WEBHOOK_SECRET -ErrorAction SilentlyContinue
+}
 ```
 
-Terminal 2:
+Terminal 5 listener (use the correct sandbox account; never paste its signing secret into chat or Git):
 
 ```powershell
-Test-NetConnection 127.0.0.1 -Port 5001
-Invoke-RestMethod -Uri "http://127.0.0.1:5001/api/health" -TimeoutSec 10 | ConvertTo-Json -Depth 10
+stripe listen --events checkout.session.completed,checkout.session.async_payment_succeeded,checkout.session.async_payment_failed,checkout.session.expired --forward-to http://127.0.0.1:5001/api/payments/stripe/webhook
 ```
 
-Require `environment: test` and `databaseVerified: true` before running the previously supplied 20-test HTTP suite. If startup fails, inspect its terminal output first. Do not reset the database or reinstall Batch B. The HTTP suite is expected to add two synthetic orders and bookings, without adding payments, if it completes successfully.
+Immediate next command, Terminal 4 (read-only):
+
+```powershell
+cd D:\Projects\freedom-dance-management\client
+(Get-Content .\package.json -Raw | ConvertFrom-Json).scripts | ConvertTo-Json -Depth 5
+Get-ChildItem -Force -File -Filter ".env*" | Select-Object Name, LastWriteTime
+Get-ChildItem -Force -File -Filter ".env*" | Select-String -Pattern '^VITE_STRIPE_CHECKOUT_ENABLED=|^VITE_API_URL=|^VITE_API_BASE_URL='
+Invoke-RestMethod -Uri "http://127.0.0.1:5001/api/health" | ConvertTo-Json -Depth 10
+```
+
+Then verify frontend `stripe-sandbox` mode, test publishable key and proxy to port 5001. Create a fresh test reservation on an unused date through the application, open Stripe checkout without paying, and use the application's cancellation/recovery flow. Confirm the actual Stripe session expires and Terminal 5 receives a genuine event with HTTP 200. Verify order EXPIRED, paymentStatus FAILED, payment CANCELLED, item EXPIRED, booking CANCELLED, webhook PROCESSED and zero amount charged. Verify replay and capacity release. If cancellation does not expire the session, inspect the recovery flow before proceeding. Do not use an unrelated Stripe CLI checkout fixture: the expiration service requires a matching local payment record. Do not pay the original $15 order again or modify the existing pending manual booking.
 
 ## Test environment and safety
 
 - Node.js v24.18.0; Prisma 7.10.1.
 - `NODE_ENV=test` selects `.env.test`; the database identity is checked before test startup.
 - Local PostgreSQL database `freedom_dance_studio_test`, user `freedom_test_user`, port 5432.
-- Email, SMS, AI, notification worker, Stripe and external payments are disabled in test mode. Synthetic manual payment records are permitted.
+- Email, SMS, AI and notification worker remain disabled in test mode. Stripe and payments are disabled by default; explicitly enabled sandbox-only tests require masked test credentials. Synthetic manual payment records are permitted.
 - Test frontend: `http://localhost:5173`; API: `http://127.0.0.1:5001`.
 - Never use production customer data or credentials in fixtures. Do not run destructive migration/reset commands to fix connectivity.
 - Keep secrets and local test credentials out of Git. Review backups and diffs before installing batches.
 
 ## Membership implementation scope and next batch
 
-Batch B supports single-participant paid plans and manual activation after full payment. Subscription, participant, billing and entitlement records are created on fulfillment. Automatic renewal, Stripe payments, paid cancellations/refunds, couples and commitment-based plans, mixed membership/class carts and simultaneous weekly/monthly limits are not supported by this batch. Current allocation uses UTC calendar periods and seven-day windows from activation; confirm studio policy before launch.
+Batch B supports single-participant paid plans and manual activation after full payment. Subscription, participant, billing and entitlement records are created on fulfillment. Automatic renewal, Stripe membership purchase (not yet verified end-to-end), paid cancellations/refunds, couples and commitment-based plans, mixed membership/class carts and simultaneous weekly/monthly limits are not supported by this batch. Current allocation uses UTC calendar periods and seven-day windows from activation; confirm studio policy before launch.
 
 Batch C will implement benefit redemption, allowance enforcement, reservation/consumption/restoration, expiration, attendance and cancellation integration. First-class-free eligibility and selected-day/social benefit restrictions still need explicit rules and tests. Do not advertise unsupported benefits as available online.
 
@@ -540,13 +563,16 @@ Browse class or event
 
 ## 24) Stripe Payments
 
-- [ ] Create Stripe test configuration.
+- [x] Create isolated Stripe test configuration.
 - [x] Calculate authoritative prices on the backend.
-- [ ] Create checkout sessions.
-- [ ] Verify webhook signatures.
-- [ ] Process webhooks idempotently.
-- [ ] Record payments, refunds, and receipts.
-- [ ] Test successful, failed, and canceled payments.
+- [x] Create embedded checkout sessions with idempotency keys.
+- [x] Verify webhook signatures over raw HTTP request body; reject invalid signatures and live events (live rejection implemented, regression pending).
+- [x] Implement webhook event tracking and verify local duplicate/concurrency/retry behavior.
+- [ ] Verify actual Stripe delivery and business-event replay.
+- [x] Record successful sandbox payment and fulfill order atomically.
+- [ ] Verify refunds, receipts and financial reconciliation.
+- [x] Successful sandbox payment and authenticated recovery verified.
+- [ ] Test pending, failed, expired and canceled payments end-to-end.
 
 ## 25) Memberships
 
@@ -623,8 +649,8 @@ Use persistent background jobs for scheduled messages; do not rely on browser ti
 
 ## 32) Connect Existing Studio Website
 
-- [ ] Configure `app.vegasfreedomdancestudio.com` or chosen app URL.
-- [ ] Add Login, Register, Dashboard, and Book Now links to marketing website.
+- [ ] Prepare staging/preview URL; final public frontend must use `vegasfreedomdancestudio.com`.
+- [ ] Preserve marketing content and connect Login, Register, Dashboard and Book Now in the final site.
 - [ ] Connect class and event cards to the correct booking routes.
 - [ ] Test desktop and mobile navigation between websites.
 - [ ] Migrate records only after validation, if needed.
@@ -666,20 +692,30 @@ POST  /api/weekly-bookings
 
 Membership purchase HTTP regression is pending; service-level tests passed. Management routes require manager/admin authorization (weekly booking roster access also supports assigned instructors).
 
+## Stripe routes implemented (sandbox)
+
+```http
+POST /api/payments/stripe/session
+POST /api/payments/stripe/verify
+GET  /api/payments/stripe/pending
+POST /api/payments/stripe/recover
+POST /api/payments/stripe/webhook
+```
+
+Session, verification and recovery routes require authentication and ownership checks. The webhook uses raw JSON and Stripe signature verification, not a browser session. Actual delivery and expiration regression remain pending.
+
 ## Planned or Not Yet Verified Routes
 
 ```http
 POST  /api/auth/forgot-password
 POST  /api/auth/reset-password
-GET   /api/classes
+GET   /api/classes  # endpoint responds; catalog integration pending
 GET   /api/classes/:id/sessions
 GET   /api/events
 GET   /api/events/:id
 POST  /api/bookings
 GET   /api/bookings/mine
 PATCH /api/bookings/:id/cancel
-POST  /api/checkout/session
-POST  /api/webhooks/stripe
 GET   /api/instructor/classes
 POST  /api/instructor/attendance
 GET   /api/manager/bookings
@@ -760,6 +796,37 @@ Never commit passwords, secrets, private customer records, or database dumps.
 - Next: recover backend startup, verify health, run HTTP regression, then implement Batch C.
 - Git commit: not confirmed; record actual hash after review and commit.
 
+## December 7 — Availability and local testing
+
+- Verified local PostgreSQL identity, room opening hours, timezone America/Los_Angeles and conflicts using synthetic rooms and classes.
+- Fixed duplicate declaration in availability service; before-opening and after-closing scenarios rejected.
+- Frontend test proxy and API health verified; `/api/classes` returned an empty catalog. The current frontend supplies schedule/date selections; do not seed DanceClass blindly. Audit server-side authoritative pricing, schedule and capacity validation before launch.
+
+## December 13 — Stripe embedded checkout
+
+- Fixed Stripe API compatibility for embedded checkout parameters; embedded payment form opened successfully.
+- Duplicate reservation protection blocked an existing pending pay-at-studio reservation; left it untouched and used a different test date.
+- Submitted one $15 sandbox payment. Confirmation initially failed; did not charge again.
+
+## December 16 — Payment recovery and webhook tracking
+
+- Verified original sandbox payment, order and booking records; reviewed Stripe session contract, authenticated recovery, serializable fulfillment and expiration services.
+- Added `server/src/services/stripeWebhookEventService.js`; updated `server/src/controllers/stripeWebhookController.js` and retained a local backup.
+- Verified Prisma 7.10.1 schema and PaymentWebhookEvent model, unique provider/mode/event identity, raw-body route ordering, syntax and imports.
+- Event tracking supports PENDING, PROCESSING, PROCESSED, FAILED, IGNORED; five-minute processing lock, retry claims and minimal event metadata. No background webhook retry worker yet; relies on redelivery. Review lock expiry and failure recovery before production.
+- Runtime tests: claim, busy, fail, retry, complete and replay passed. Concurrent test: 10 claims, one winner, nine busy, one database row. Synthetic records from those tests removed.
+- Unsigned webhook rejected with HTTP 400. Production Stripe remains intentionally disabled by environment guards.
+
+## December 17 — Customer confirmation and signed webhook HTTP tests
+
+- Diagnosed payment verification failure: signed-in administrator was not the order owner. Ownership protection worked as intended.
+- Verified test account password mismatch using bcrypt; reset only the designated local Stripe tester account using masked input. Correct customer login and confirmation succeeded; empty cart and confirmation persistence observed.
+- Updated Stripe CLI from 1.56.0 to 1.56.4, reauthorized correct sandbox, refreshed listener signing secret. Never reuse exposed secrets.
+- Backend initially stopped; restarted and verified health. Root cause of earlier exit not established.
+- Local signed webhook HTTP tests passed 3/3; PostgreSQL assertions all passed. One synthetic IGNORED diagnostic row remains for scoped cleanup after verification.
+- Reviewed expiration service: requires matching payment, unpaid expired session, null payment intent and exact order contract. Next: genuine expiration delivery using a fresh application reservation, not an unrelated fixture.
+- Git commits not confirmed; review diffs and exclude local backups before committing.
+
 ## Daily Log Template
 
 ```md
@@ -773,6 +840,77 @@ Never commit passwords, secrets, private customer records, or database dumps.
 - **Next task:**
 - **Git commit:**
 ```
+
+---
+
+# Launch roadmap — remaining work in recommended order
+
+This is a proposed execution sequence, not a claim that untested features are complete. Release gates are more important than a percentage estimate.
+
+## Gate 1 — Finish checkout and payment reliability
+
+- [ ] Complete the immediate unpaid checkout expiration test above; verify actual CLI delivery and database state.
+- [ ] Test signed completed-event replay against the already-paid session without charging again; distinguish synthetic replay from actual provider delivery.
+- [ ] Test fresh successful sandbox checkout end-to-end, including real webhook delivery, confirmation and cart transition. Use only a designated test account and test card.
+- [ ] Verify pending order resume/cancel, interrupted checkout, expired session, unstarted order, duplicate clicks, concurrent fulfillment, failed payment, wrong owner and amount mismatch.
+- [ ] Review failed webhook retry strategy, lock expiry, monitoring, async payment failure and unknown-session handling. Do not silently mark unresolved payments successful.
+- [ ] Recheck cash/pay-at-studio and Zelle: authorized staff confirmation, exact amount, duplicate prevention, cancellation, receipts and reporting.
+- [ ] Implement or explicitly defer refunds, partial refunds, disputes and automatic renewals; document manual procedures and customer policies.
+- [ ] Review diagnostic records and remove only exact synthetic fixtures when safe; never reset the database indiscriminately.
+
+## Gate 2 — Memberships, scheduling and real studio catalog
+
+- [ ] Complete the outstanding 20 Batch B HTTP tests and regression suite; inspect fixtures first.
+- [ ] Implement Batch C entitlement redemption, allowance limits, reservation/consumption/restoration, expiry and attendance integration.
+- [ ] Verify membership checkout, display, activation, benefits, cancellation and authorized management. Confirm studio policy for timezone, weekly/monthly limits, first-class-free and couples plans.
+- [ ] Audit frontend schedule source versus backend catalog. Ensure the server independently validates class identity, dates, price, room, instructor, cancellation and capacity; never trust client-supplied prices.
+- [ ] Import approved actual instructors, rooms, schedules, membership plans, events and prices. Remove demo content from production builds. Confirm event expiration and canceled dates.
+- [ ] Complete or hide unfinished private lessons, rentals, event tickets and attendance features before public launch.
+
+## Gate 3 — Accounts, dashboards and user experience
+
+- [ ] Verify registration, login, logout, refresh, password reset, profile editing and session expiry for MEMBER, INSTRUCTOR, MANAGER and ADMIN; test guest flow separately.
+- [ ] Verify backend authorization, cross-account isolation, staff role changes, instructor roster restrictions and manager financial access.
+- [ ] Complete dancer bookings/membership/payment history, instructor classes/attendance, manager bookings/events/finance, admin staff/settings. Hide unsupported actions.
+- [ ] Test mobile/desktop, accessibility, navigation, loading/error states, duplicate submissions and 404 handling.
+
+## Gate 4 — Email and SMS
+
+- [ ] Configure Resend with verified sender/domain, restricted credentials and controlled test recipient; verify confirmations, receipts, reminders, cancellation and password reset.
+- [ ] Verify persistent notification jobs, retry/backoff, idempotency, delivery logs and opt-outs; prevent duplicate messages.
+- [ ] Configure Twilio only after consent, applicable sender registration/compliance and opt-out handling; test delivery and STOP behavior. Keep SMS disabled until approved.
+- [ ] Keep AI disabled unless explicitly needed and reviewed.
+
+## Gate 5 — Production readiness and data protection
+
+- [ ] Review Git status, remove secrets from tracked files/history as necessary, rotate exposed credentials, exclude backups and test artifacts. Commit verified changes and confirm repository URL.
+- [ ] Reconcile Prisma migration history against a staging database; backup and test restore. Use reviewed `prisma migrate deploy` only after confirming target; never use reset or destructive push on production.
+- [ ] Review HTTPS, CORS, secure HttpOnly cookies, SameSite/CSRF, rate limits, authorization, input validation, logging redaction, session lifecycle and dependency vulnerabilities.
+- [ ] Production Stripe is currently blocked in environment and service guards. Implement explicit reviewed production mode with separate live keys, account/mode checks, live webhook endpoint and safe fulfillment/recovery contracts. Do not merely flip environment flags or reuse test secrets.
+- [ ] Configure privacy policy, terms, cancellation/refund policy, contact information, data retention, backups, monitoring and operational alerts.
+
+## Gate 6 — Deploy staging, then existing public domain
+
+Proposed hosting: Render for Express API and managed PostgreSQL; Netlify for React/Vite frontend. Hosting accounts, plans, URLs and DNS records are not yet verified.
+
+1. Deploy a staging backend from the reviewed repository with server root, dependency install/build, Prisma generation, start command and health endpoint. Set production/staging secrets in hosting settings, not Git. Confirm platform PORT handling.
+2. Provision isolated hosted PostgreSQL; verify connection and migration history, apply reviewed migrations, load only approved data. Test backups and restore.
+3. Deploy a Netlify preview with client root, build command and `dist` output (verify actual package scripts). Configure `/api/*` proxy to the backend before SPA fallback; test cookies and deep links. Use separate sandbox staging configuration, not the local-only test environment.
+4. Run all release-gate tests on staging. Verify Stripe test webhook endpoint and notification controls. Confirm no demo users or test fixtures are present in production.
+5. Prepare production configuration and live Stripe webhook in the correct account; validate signing, event delivery, monitoring and reconciliation. Enable live payment only after approval and successful staging tests.
+6. Preserve the existing Netlify site/deploy and DNS settings; document rollback. Cut over `vegasfreedomdancestudio.com` only after approval. Keep existing marketing content and links, verify apex/www redirects, HTTPS, API, cookies, login and booking on the real domain.
+7. Conduct controlled production smoke tests with owner approval; monitor errors, payments and notifications. Roll back frontend/backend configuration if critical checks fail; reconcile database changes separately.
+
+## Public launch acceptance checklist
+
+- [ ] Visitors can browse accurate studio information and book supported classes/events.
+- [ ] Customers can register, sign in, pay using supported methods and receive accurate confirmations.
+- [ ] Staff can manage authorized bookings, attendance and payments.
+- [ ] Payment and booking records reconcile; duplicate charges and overbooking prevented in tested scenarios.
+- [ ] Required email works; SMS and other optional features are either verified or disabled and not advertised.
+- [ ] Production database, security, backups, monitoring and rollback verified.
+- [ ] Existing public domain serves the validated app with HTTPS and working mobile navigation.
+- [ ] Owner approves release; README, test evidence and Git commit updated.
 
 ---
 
