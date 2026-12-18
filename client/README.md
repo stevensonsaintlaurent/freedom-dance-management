@@ -4,8 +4,8 @@
 > **Started:** November 16, 2026  
 > **Developer:** Stevenson  
 > **Current phase:** Phase 7 — Stripe sandbox integration, recovery and membership regression  
-> **Next task:** Verify frontend Stripe sandbox configuration, then test a new unpaid application checkout and genuine Stripe expiration webhook.  
-> **Last updated:** December 17, 2026  
+> **Next task:** Secure the exposed local webhook signing secret, then verify expiration replay, capacity release and frontend recovery.  
+> **Last updated:** December 18, 2026  
 > **Milestones:** 7 of 14 historically verified within scope; additional milestones partially verified. Not production-ready.
 
 A full-stack studio management application for dancers, instructors, managers, and administrators. Build and test this application separately from the existing [Freedom Dance Studio website](https://vegasfreedomdancestudio.com/), then deploy the validated replacement on the existing `vegasfreedomdancestudio.com` domain. Keep the current public site online until cutover.
@@ -64,26 +64,60 @@ A full-stack studio management application for dancers, instructors, managers, a
 
 ---
 
-# Current Development Checkpoint — December 17, 2026
+# Current Development Checkpoint — December 18, 2026
+
+## Resume here — December 18, 2026 (latest stopping point)
+
+**STOPPED AFTER:** Genuine Stripe expiration webhook returned HTTP 200 and all PostgreSQL assertions passed. No further commands have been executed after that verification. Do not repeat expiration or pay this order. Continue Stripe; no Square migration. Keep the existing public website online.
+
+### First actions on return
+
+1. Check `git status --short`, `git log -1 --oneline`, and running ports 5173, 5001, 51212, 5432. Git was clean at the start of December 18; no new commit or push verified. No application source changes were made in this session.
+2. Secure the local CLI webhook signing secret accidentally exposed in chat. Stop listener and backend when ready. Reauthorization/restart alone may reuse the same secret; privately verify whether it changes. If it does not, investigate supported Stripe CLI credential/secret rotation or use a fresh isolated listener configuration; do not claim rotation until verified. Do not copy secrets into README, chat or Git. Verify old signatures rejected after replacement and valid signatures accepted. Keep endpoint local; production secrets must be separate.
+3. Start listener in sandbox `acct_1UjlVVDNnvMiDEdx` (Terminal 5), then backend with matching test secret key and current listener secret (Terminal 2), using masked prompts below. Verify health and local database. Frontend (Terminal 1): `cd D:\Projects\freedom-dance-management\client`, then `npm run dev -- --mode stripe-sandbox --port 5173 --strictPort`. Use existing `.env.stripe-sandbox.local` with matching test publishable key; never print keys. Terminal 3 Prisma Studio local only; Terminal 4 diagnostics with `NODE_ENV=test` and `FDS_STRIPE_SANDBOX=false` for direct database reads.
+4. Test replay of the exact expiration event. Retrieve actual event from correct sandbox if needed; a locally signed replay is a synthetic delivery, not a second provider delivery. Assert HTTP 200 duplicate true, exactly one event row, attemptCount 1, unchanged cancellation timestamps and no extra records. Do not use unrelated `stripe trigger` fixtures. Do not expire again.
+5. Verify availability/capacity release using the actual availability service and a controlled rebooking of January 4, 2027 if still eligible; inspect capacity and booking counts first. Verify frontend expired-order recovery and cart/attempt state. These are not yet proven by database cancellation alone. Clean up only explicitly identified test fixtures.
+6. Run fresh successful sandbox checkout with genuine paid webhook delivery, verify fulfillment, confirmation and nonempty-to-empty cart transition. Do not repay the original $15 order. Continue Gate 1, membership HTTP/Batch C and remaining launch gates.
+
+### December 18 verified evidence
+
+- Node v24.18.0, Stripe CLI 1.56.4; local PostgreSQL 5432. Frontend HTTP 200, proxy and direct API health passed; sandbox flags true, all other external services disabled. Backend restart safety checks all passed.
+- Account mismatch diagnosed: CLI originally authorized `acct_1UjubUD7qBb469dZ` and returned `resource_missing` despite exit code 0. Backend key retrieved session from `acct_1UjlVVDNnvMiDEdx`. CLI logged out/re-authorized to latter account; listener and backend restarted; retrieval passed. Check JSON `error` as well as CLI exit code. Historical $15 payment was verified in earlier sandbox; do not assume it is accessible in current sandbox. Permanent sandbox choice still needs review.
+- Fresh application checkout: TEST - Beginner Salsa, January 4, 2027, $20 USD, unpaid, test mode, null payment intent. Database order ID differs from UUID suffix in public reference; query `reference` or actual ID.
+- Direct `stripe checkout sessions expire` on the verified session succeeded. Website cancellation/recovery was deliberately not used, to isolate webhook processing. No payment collected or refunded.
+- Genuine `checkout.session.expired` delivered HTTP 200. Received 2026-12-18T10:40:43.853Z, processed 2026-12-18T10:40:44.389Z (536 ms). Exactly one event, attemptCount 1, PROCESSED, locks null, lastError null.
+
+| Record         | Identifier / verified final state                                                                        |
+| -------------- | -------------------------------------------------------------------------------------------------------- |
+| Order          | `5641b8ec-2c84-4610-8516-5db461f0c1d9` — EXPIRED / FAILED, total 2000 cents, paid/refunded 0             |
+| Reference      | `FDS-ORD-20261218-4774707a-5e39-44f1-838a-9ab5cfa75f4f`                                                  |
+| Payment        | `deab110e-e896-4ad4-876c-c83ec4ac946f` — CANCELLED / CHECKOUT_EXPIRED, test mode, paidAt and intent null |
+| Stripe session | `cs_test_a0s1DAZItzEWeIVfy9bDjE97eY8Z7rwx1WwGZTe5D2YtW3N9HGbNEyQ4R3` — expired / unpaid                  |
+| Item           | `a9747326-6da4-47c0-8189-a1cb397f771f` — EXPIRED, cancelledAt 2026-12-18T10:40:44.344Z                   |
+| Booking        | `52d67032-9736-4fe0-8322-f5e92d45dffe` — CANCELLED, paidAt null                                          |
+| Stripe event   | `evt_1UnyacDNnvMiDEdxskb93d3M` — PROCESSED                                                               |
+| Webhook DB row | `da6d4d86-8a5a-4ba9-90c6-a6927e9ebd06`                                                                   |
+
+**Remaining blockers:** exposed signing secret, replay, capacity release, frontend recovery, genuine paid webhook, membership HTTP and Batch C, actual catalog and server validation, roles, notifications, production security/migrations, staging and deployment. No production readiness claim. Preserve `vegasfreedomdancestudio.com` until validated cutover.
 
 ## Milestone tracker
 
-| #   | Milestone                                 | Status                                                                        |
-| --- | ----------------------------------------- | ----------------------------------------------------------------------------- |
-| 1   | Database architecture                     | Verified within scope                                                         |
-| 2   | Authentication and roles                  | Core verified                                                                 |
-| 3   | Class scheduling and reservations         | Core verified                                                                 |
-| 4   | Checkout pricing and validation           | Verified                                                                      |
-| 5   | Order creation                            | Verified                                                                      |
-| 6   | Manual payments and fulfillment           | Verified                                                                      |
-| 7   | Membership catalog and management         | Core verified                                                                 |
-| 8   | Membership purchasing and activation      | Service tests passed; HTTP pending                                            |
-| 9   | Membership benefit redemption             | Pending                                                                       |
-| 10  | Frontend Freedom Checkout and memberships | Checkout core verified; membership UI pending                                 |
-| 11  | Manager financial dashboard               | Pending                                                                       |
-| 12  | Stripe integration                        | Sandbox payment and signed webhook tracking verified; actual delivery pending |
-| 13  | Existing studio data integration          | Pending                                                                       |
-| 14  | Production deployment                     | Pending                                                                       |
+| #   | Milestone                                 | Status                                                                            |
+| --- | ----------------------------------------- | --------------------------------------------------------------------------------- |
+| 1   | Database architecture                     | Verified within scope                                                             |
+| 2   | Authentication and roles                  | Core verified                                                                     |
+| 3   | Class scheduling and reservations         | Core verified                                                                     |
+| 4   | Checkout pricing and validation           | Verified                                                                          |
+| 5   | Order creation                            | Verified                                                                          |
+| 6   | Manual payments and fulfillment           | Verified                                                                          |
+| 7   | Membership catalog and management         | Core verified                                                                     |
+| 8   | Membership purchasing and activation      | Service tests passed; HTTP pending                                                |
+| 9   | Membership benefit redemption             | Pending                                                                           |
+| 10  | Frontend Freedom Checkout and memberships | Checkout core verified; membership UI pending                                     |
+| 11  | Manager financial dashboard               | Pending                                                                           |
+| 12  | Stripe integration                        | Sandbox payment and genuine expiration verified; paid delivery and replay pending |
+| 13  | Existing studio data integration          | Pending                                                                           |
+| 14  | Production deployment                     | Pending                                                                           |
 
 Seven of fourteen milestones were verified at the December 5 checkpoint within their current scope. Later partial progress is documented below; a fresh milestone audit is required. This is not an estimate of remaining time or production readiness.
 
@@ -105,14 +139,14 @@ The 26 membership tests covered pricing, guest rejection, account ownership, dup
 
 The earlier suite recorded 4 orders, 2 payments, 1 membership plan, 1 subscription, 1 participant, 2 entitlements, 1 billing record and 7 baseline weekly bookings. Later tests changed the database. Re-query before relying on counts. The synthetic $99 plan is not an official studio offering.
 
-## Resume here — December 17 checkpoint
+## Historical checkpoint — December 17 (superseded by December 18 below)
 
 - [x] Backend connectivity restored; `/api/health` returned success, test environment, verified database, Stripe sandbox and payments enabled; all other external services disabled.
 - [x] Original $15 sandbox payment verified in Stripe and PostgreSQL: payment SUCCEEDED, order COMPLETED/PAID, item FULFILLED, class booking CONFIRMED.
 - [x] Correct customer can recover the payment and see confirmation after refresh. Empty cart observed; automatic nonempty-to-empty transition still needs a fresh test.
 - [x] Signed local webhook: invalid signature HTTP 400, valid HTTP 200, replay HTTP 200 with duplicate true.
 - [x] Database: exactly one IGNORED diagnostic event, attemptCount 1, processed timestamp set, locks cleared, no error.
-- [ ] Actual Stripe CLI delivery and business-event processing.
+- [x] Actual Stripe CLI expiration delivery and business-event processing (December 18); paid-event delivery remains pending.
 - [ ] Original 20-test Batch B HTTP suite: connectivity restored, completion not documented. Review fixtures before rerunning.
 
 ### Terminal layout (Windows PowerShell)
@@ -148,7 +182,7 @@ Terminal 5 listener (use the correct sandbox account; never paste its signing se
 stripe listen --events checkout.session.completed,checkout.session.async_payment_succeeded,checkout.session.async_payment_failed,checkout.session.expired --forward-to http://127.0.0.1:5001/api/payments/stripe/webhook
 ```
 
-Immediate next command, Terminal 4 (read-only):
+Historical December 17 diagnostic command, Terminal 4 (read-only):
 
 ```powershell
 cd D:\Projects\freedom-dance-management\client
@@ -158,7 +192,7 @@ Get-ChildItem -Force -File -Filter ".env*" | Select-String -Pattern '^VITE_STRIP
 Invoke-RestMethod -Uri "http://127.0.0.1:5001/api/health" | ConvertTo-Json -Depth 10
 ```
 
-Then verify frontend `stripe-sandbox` mode, test publishable key and proxy to port 5001. Create a fresh test reservation on an unused date through the application, open Stripe checkout without paying, and use the application's cancellation/recovery flow. Confirm the actual Stripe session expires and Terminal 5 receives a genuine event with HTTP 200. Verify order EXPIRED, paymentStatus FAILED, payment CANCELLED, item EXPIRED, booking CANCELLED, webhook PROCESSED and zero amount charged. Verify replay and capacity release. If cancellation does not expire the session, inspect the recovery flow before proceeding. Do not use an unrelated Stripe CLI checkout fixture: the expiration service requires a matching local payment record. Do not pay the original $15 order again or modify the existing pending manual booking.
+Historical test plan (expiration completed December 18 via direct Stripe CLI, not application cancellation): verify frontend `stripe-sandbox` mode, test publishable key and proxy to port 5001. Create a fresh test reservation on an unused date through the application, open Stripe checkout without paying, and use the application's cancellation/recovery flow. Confirm the actual Stripe session expires and Terminal 5 receives a genuine event with HTTP 200. Verify order EXPIRED, paymentStatus FAILED, payment CANCELLED, item EXPIRED, booking CANCELLED, webhook PROCESSED and zero amount charged. Verify replay and capacity release. If cancellation does not expire the session, inspect the recovery flow before proceeding. Do not use an unrelated Stripe CLI checkout fixture: the expiration service requires a matching local payment record. Do not pay the original $15 order again or modify the existing pending manual booking.
 
 ## Test environment and safety
 
@@ -568,7 +602,8 @@ Browse class or event
 - [x] Create embedded checkout sessions with idempotency keys.
 - [x] Verify webhook signatures over raw HTTP request body; reject invalid signatures and live events (live rejection implemented, regression pending).
 - [x] Implement webhook event tracking and verify local duplicate/concurrency/retry behavior.
-- [ ] Verify actual Stripe delivery and business-event replay.
+- [x] Verify genuine Stripe expiration delivery and automatic database cancellation.
+- [ ] Verify genuine paid-event delivery and business-event replay.
 - [x] Record successful sandbox payment and fulfill order atomically.
 - [ ] Verify refunds, receipts and financial reconciliation.
 - [x] Successful sandbox payment and authenticated recovery verified.
@@ -702,7 +737,7 @@ POST /api/payments/stripe/recover
 POST /api/payments/stripe/webhook
 ```
 
-Session, verification and recovery routes require authentication and ownership checks. The webhook uses raw JSON and Stripe signature verification, not a browser session. Actual delivery and expiration regression remain pending.
+Session, verification and recovery routes require authentication and ownership checks. The webhook uses raw JSON and Stripe signature verification, not a browser session. Genuine expiration delivery and database cancellation passed December 18; paid delivery, replay and frontend recovery remain pending.
 
 ## Planned or Not Yet Verified Routes
 
@@ -827,6 +862,12 @@ Never commit passwords, secrets, private customer records, or database dumps.
 - Reviewed expiration service: requires matching payment, unpaid expired session, null payment intent and exact order contract. Next: genuine expiration delivery using a fresh application reservation, not an unrelated fixture.
 - Git commits not confirmed; review diffs and exclude local backups before committing.
 
+## December 18 — Genuine Stripe expiration
+
+- Completed real sandbox expiration and all database assertions; see latest resume checkpoint above for exact evidence and next actions.
+- Resolved CLI/backend sandbox mismatch without source changes. Signing secret exposure remains unresolved.
+- Git commit/push not verified.
+
 ## Daily Log Template
 
 ```md
@@ -849,7 +890,8 @@ This is a proposed execution sequence, not a claim that untested features are co
 
 ## Gate 1 — Finish checkout and payment reliability
 
-- [ ] Complete the immediate unpaid checkout expiration test above; verify actual CLI delivery and database state.
+- [x] Complete unpaid checkout expiration; actual CLI delivery and database state verified December 18.
+- [ ] Secure exposed local signing secret, verify expiration replay, capacity release and frontend recovery.
 - [ ] Test signed completed-event replay against the already-paid session without charging again; distinguish synthetic replay from actual provider delivery.
 - [ ] Test fresh successful sandbox checkout end-to-end, including real webhook delivery, confirmation and cart transition. Use only a designated test account and test card.
 - [ ] Verify pending order resume/cancel, interrupted checkout, expired session, unstarted order, duplicate clicks, concurrent fulfillment, failed payment, wrong owner and amount mismatch.
