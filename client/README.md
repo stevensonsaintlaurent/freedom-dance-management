@@ -4,8 +4,8 @@
 > **Started:** November 16, 2026  
 > **Developer:** Stevenson  
 > **Current phase:** Phase 7 — Stripe sandbox integration, recovery and membership regression  
-> **Next task:** Secure the exposed local webhook signing secret, then verify expiration replay, capacity release and frontend recovery.  
-> **Last updated:** December 18, 2026  
+> **Next task:** Confirm the separate Stripe CLI profile authorization and masked signing-secret comparison; keep backend stopped until a safe signing configuration is verified.  
+> **Last updated:** December 19, 2026  
 > **Milestones:** 7 of 14 historically verified within scope; additional milestones partially verified. Not production-ready.
 
 A full-stack studio management application for dancers, instructors, managers, and administrators. Build and test this application separately from the existing [Freedom Dance Studio website](https://vegasfreedomdancestudio.com/), then deploy the validated replacement on the existing `vegasfreedomdancestudio.com` domain. Keep the current public site online until cutover.
@@ -64,11 +64,59 @@ A full-stack studio management application for dancers, instructors, managers, a
 
 ---
 
-# Current Development Checkpoint — December 18, 2026
+# Current Development Checkpoint — December 19, 2026
 
-## Resume here — December 18, 2026 (latest stopping point)
+## Resume here — December 19, 2026 (latest stopping point)
 
-**STOPPED AFTER:** Genuine Stripe expiration webhook returned HTTP 200 and all PostgreSQL assertions passed. No further commands have been executed after that verification. Do not repeat expiration or pay this order. Continue Stripe; no Square migration. Keep the existing public website online.
+**STOPPED AT:** Attempted signing-secret replacement using a separate Stripe CLI profile. The user pasted the comparison script into chat, but did not provide its execution result or confirm new profile authorization. Rotation is NOT verified. Do not assume the script ran. Backend and listener were instructed to stop; actual shutdown not confirmed. Stevenson shuts down development services during breaks; check ports on return rather than assuming terminals remain running.
+
+### Tonight's verified results
+
+- Git working tree clean at startup; HEAD and origin/master both `9a95250` (`updating the app`). No new commit, push, source edits or database writes documented tonight.
+- Node v24.18.0; Stripe CLI 1.56.4. Optional 1.57.0 upgrade deferred to avoid changing the test environment.
+- PostgreSQL 5432 remained running after break. Frontend 5173, backend 5001 and Prisma Studio 51212 were initially stopped, then restored. Terminal 5 listener reported ready.
+- Backend startup safety checks all passed. Direct and proxied `/api/health`: success, test environment, databaseVerified true, stripeSandbox/stripeEnabled/paymentsEnabled true; email, SMS, AI and worker false. Frontend HTTP 200; Vite 8.3.8 stripe-sandbox mode. Prisma Studio verified local test DB.
+- CLI retrieved the same $20 expired/unpaid session in sandbox `acct_1UjlVVDNnvMiDEdx`, livemode false, USD, null payment intent. No new charge or expiration performed.
+- `stripe listen --help` confirmed `--print-secret`, `--project-name`, `--device-name` support; no explicit rotation flag listed.
+- Masked comparison against previously exposed secret returned **WARNING: signing secret is unchanged**. Restart alone did not rotate it. No credentials printed by comparison script.
+
+### Exact next actions
+
+1. Check Git and running ports. Keep backend and old listener stopped (Ctrl+C if still running). Do not start backend with exposed secret again. Do not repeat the successful December 18 expiration.
+2. Confirm whether the following separate-profile authorization was actually completed. If not, run in Terminal 5 and authorize the existing sandbox ending `DEdx` (do not create a new sandbox):
+
+```powershell
+stripe login --project-name fds-secure-sandbox --device-name fds-secure-dev
+```
+
+3. Terminal 4: run the pending masked comparison. Never paste actual secrets into chat or Git.
+
+```powershell
+try {
+    $oldSecret = (Read-Host "Paste previously exposed signing secret" -MaskInput).Trim()
+    $newSecret = (stripe listen --project-name fds-secure-sandbox --print-secret | Out-String).Trim()
+    if ($LASTEXITCODE -ne 0 -or $oldSecret -cnotmatch '^whsec_\S+$' -or $newSecret -cnotmatch '^whsec_\S+$') {
+        throw "Could not safely verify signing secret."
+    }
+    if ($oldSecret -ceq $newSecret) {
+        Write-Host "[WARNING] Signing secret is still unchanged."
+    } else {
+        Write-Host "[PASS] New signing secret is different."
+    }
+} finally {
+    Remove-Variable oldSecret,newSecret -ErrorAction SilentlyContinue
+}
+```
+
+4. A new CLI profile is an experiment, not a documented guarantee of rotation. If unchanged or authorization fails, investigate supported Stripe CLI credential revocation/rotation or an isolated local signing test configuration before proceeding. Do not repeatedly reauthorize blindly. If different, verify the profile can retrieve the exact historical session and event from the correct sandbox. Use `--project-name fds-secure-sandbox` consistently on subsequent CLI commands if adopting that profile.
+5. Start the matching listener (Terminal 5) and backend (Terminal 2) only with verified replacement signing configuration. Use masked prompts and local test guards from the historical instructions below. Verify old signatures rejected and new signatures accepted. Different secret alone does not prove provider-side revocation. Keep production credentials separate.
+6. Restore frontend, Prisma Studio and health checks as needed. Replay the exact genuine expiration event with a locally signed request (not a second genuine Stripe delivery); verify duplicate true, one event row, attemptCount 1, unchanged business records. Then verify capacity release and frontend recovery. Continue genuine paid webhook testing and remaining launch gates.
+
+**Blockers:** Signing-secret replacement and rejection of old signatures remain unverified. No replay, capacity-release, frontend recovery or new paid-event tests completed tonight. No change to production or existing public website.
+
+## Historical checkpoint — December 18, 2026
+
+**STOPPED AFTER:** Genuine Stripe expiration webhook returned HTTP 200 and all PostgreSQL assertions passed. At that historical stopping point no further commands had been executed. Do not repeat expiration or pay this order. Continue Stripe; no Square migration. Keep the existing public website online.
 
 ### First actions on return
 
@@ -139,7 +187,7 @@ The 26 membership tests covered pricing, guest rejection, account ownership, dup
 
 The earlier suite recorded 4 orders, 2 payments, 1 membership plan, 1 subscription, 1 participant, 2 entitlements, 1 billing record and 7 baseline weekly bookings. Later tests changed the database. Re-query before relying on counts. The synthetic $99 plan is not an official studio offering.
 
-## Historical checkpoint — December 17 (superseded by December 18 below)
+## Historical checkpoint — December 17 (superseded by December 19 above)
 
 - [x] Backend connectivity restored; `/api/health` returned success, test environment, verified database, Stripe sandbox and payments enabled; all other external services disabled.
 - [x] Original $15 sandbox payment verified in Stripe and PostgreSQL: payment SUCCEEDED, order COMPLETED/PAID, item FULFILLED, class booking CONFIRMED.
@@ -867,6 +915,12 @@ Never commit passwords, secrets, private customer records, or database dumps.
 - Completed real sandbox expiration and all database assertions; see latest resume checkpoint above for exact evidence and next actions.
 - Resolved CLI/backend sandbox mismatch without source changes. Signing secret exposure remains unresolved.
 - Git commit/push not verified.
+
+## December 19 — Environment restoration and signing-secret investigation
+
+- Restored local services and verified all health checks; reverified existing expired sandbox session.
+- Confirmed exposed CLI signing secret unchanged. Separate profile authorization/comparison proposed; execution result pending. See latest resume checkpoint.
+- No new payment, application code changes, database writes or production changes documented. Git startup commit `9a95250`; no new commit verified.
 
 ## Daily Log Template
 
