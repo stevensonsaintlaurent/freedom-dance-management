@@ -4,8 +4,8 @@
 > **Started:** November 16, 2026  
 > **Developer:** Stevenson  
 > **Current phase:** Phase 7 — Stripe sandbox integration, recovery and membership regression  
-> **Next task:** Confirm the separate Stripe CLI profile authorization and masked signing-secret comparison; keep backend stopped until a safe signing configuration is verified.  
-> **Last updated:** December 19, 2026  
+> **Next task:** Verify historical expired checkout in browser, then test populated-cart recovery and matching lock release.  
+> **Last updated:** December 22, 2026  
 > **Milestones:** 7 of 14 historically verified within scope; additional milestones partially verified. Not production-ready.
 
 A full-stack studio management application for dancers, instructors, managers, and administrators. Build and test this application separately from the existing [Freedom Dance Studio website](https://vegasfreedomdancestudio.com/), then deploy the validated replacement on the existing `vegasfreedomdancestudio.com` domain. Keep the current public site online until cutover.
@@ -64,9 +64,66 @@ A full-stack studio management application for dancers, instructors, managers, a
 
 ---
 
-# Current Development Checkpoint — December 19, 2026
+# Current Development Checkpoint — December 22, 2026
 
-## Resume here — December 19, 2026 (latest stopping point)
+**Resume here:** Browser recovery test has not yet been performed. Backend and frontend health checks passed. No new payment is needed. This checkpoint supersedes earlier resume instructions; historical sections remain for reference.
+
+## Verified today
+
+- Correct Stripe CLI profile `fds-secure-sandbox` authorized for account `acct_1UjlVVDNnvMiDEdx`. Masked API key account and test-mode balance verified. Previous exposed webhook signing secret rotation remains unverified. A random temporary local signing secret is used for isolated recovery/replay only, not genuine Stripe delivery.
+- Historical genuine expiration event `evt_1UnyacDNnvMiDEdxskb93d3M` retrieved. Invalid signature rejected with HTTP 400; two locally signed replays returned HTTP 200 with duplicate=true. Exactly one existing webhook record, attemptCount 1; captured order/payment/item/booking/event timestamps unchanged. This is replay verification, not a new provider delivery.
+- Expired reservation capacity released: TEST - Beginner Salsa, January 4, 2027, capacity 20, zero active reservations at baseline; actual checkout quote accepted at $20. Boundary test filled 20 places with pending/confirmed bookings, rejected full class, released capacity on cancellation, and rolled back synthetic data.
+- Concurrent checkout: five repeated runs plus one earlier repeat passed, with one winner, one CHECKOUT_CONFLICT (service statusCode 409), final capacity 20/20 and cleanup verified. Initial run had an unexplained undefined rejection code; not reproduced. Actual HTTP conflict response not independently tested in this batch.
+- Updated `client/src/pages/public/Checkout.jsx`: CLASS_FULL definitive conflict releases attempt only when order is not known. Updated `CheckoutSuccess.jsx`: matching expired order releases attempt via setAttempt(null), preserves cart, redirects to /cart; successful-payment complete() unchanged. Git diff --check passed; only these two files modified. Changes not yet committed.
+- Production build passed (3.21s), sandbox build passed (2.40s), 2,608 modules each. Sandbox proxy 127.0.0.1:5001. Main JS bundle ~1.73 MB (~427 KB gzip); code splitting remains a performance task.
+- Latest backend and frontend proxy health: success=true, environment=test, databaseVerified=true, stripeSandbox/stripeEnabled/paymentsEnabled=true; email/SMS/AI/notification worker=false. Frontend HTTP 200. Backend bound to 127.0.0.1:5001, PID 3876 at last check. No live deployment.
+
+## Exact next actions
+
+1. On return, check ports 5173, 5001, 51212, 5432 and Git status. Stevenson shuts down development terminals during breaks; do not assume services remain running. Restore local services only as necessary. Keep Stripe listener stopped for this recovery test.
+2. Start frontend in stripe-sandbox mode and backend in test mode with masked test API key. Verify account `acct_1UjlVVDNnvMiDEdx` and balance.livemode=false before startup. Generate a fresh random local-only signing secret using Node crypto; never use exposed secret or print credentials. Verify direct and proxied /api/health and loopback binding again.
+3. Sign in at http://localhost:5173/login as `stripe.tester@example.invalid` using previously configured test password (not administrator). Open historical verification URL:
+
+   `http://localhost:5173/checkout/success?session_id=cs_test_a0s1DAZItzEWeIVfy9bDjE97eY8Z7rwx1WwGZTe5D2YtW3N9HGbNEyQ4R3`
+
+4. Capture screenshot before clicking Review cart and try again. Expect EXPIRED/FAILED, $20, TEST - Beginner Salsa. Historical order `5641b8ec-2c84-4610-8516-5db461f0c1d9`, owner `7127505f-dd07-493c-a7e9-fd00dcdd1362`, booking `52d67032-9736-4fe0-8322-f5e92d45dffe` CANCELLED. Do not pay or expire again.
+5. Independently test with populated cart and matching persisted attempt in a dedicated local browser tab. Inspect actual cart schema and DB product ID before constructing fixture; do not overwrite unrelated cart or create a new order. Verify click removes only matching attempt, preserves items, redirects to /cart, allows modification and quote, survives reload; historical DB state unchanged. Empty-cart screenshot alone does not prove preservation. CANCELLED terminal UI and uncertain 503 handling still merit review.
+6. Resolve signing-secret rotation before genuine paid webhook test. Verify correct sandbox and use a fresh controlled checkout only when ready. Demonstrate actual paid webhook delivery and automatic nonempty-to-empty cart cleanup. Do not repay original $15 order (different sandbox).
+7. Review and commit verified changes. Continue remaining membership HTTP/entitlement tests, manual payment and role regressions, actual studio data, Resend/Twilio, production migration/security/payment gates and staging deployment. Preserve existing vegasfreedomdancestudio.com until validated cutover.
+
+## Payment-specific tracker (10/13; 77%, not overall project readiness)
+
+- [x] Successful sandbox payment
+- [x] Customer confirmation page
+- [x] Genuine expiration webhook delivery
+- [x] Expired reservation cancellation
+- [x] Webhook signature validation
+- [x] Webhook concurrency protection
+- [x] Duplicate webhook protection
+- [x] Database capacity release
+- [x] Checkout capacity release
+- [x] Concurrent overbooking protection (service-level)
+- [ ] Expired checkout browser recovery and cart preservation
+- [ ] Genuine successful payment webhook delivery
+- [ ] Automatic cart cleanup from populated cart
+
+## Last known terminal layout
+
+| Terminal | Last known status                                           |
+| -------- | ----------------------------------------------------------- |
+| 1        | Vite localhost:5173 running                                 |
+| 2        | Test backend 127.0.0.1:5001 running, temporary local secret |
+| 3        | Prisma Studio 51212 previously running; recheck             |
+| 4        | Diagnostics ready                                           |
+| 5        | Stripe listener kept stopped                                |
+
+No shutdown has been confirmed at this checkpoint. No new charge or production deployment today.
+
+---
+
+# Historical Development Checkpoint — December 19, 2026 (superseded)
+
+## Historical resume point — December 19, 2026
 
 **STOPPED AT:** Attempted signing-secret replacement using a separate Stripe CLI profile. The user pasted the comparison script into chat, but did not provide its execution result or confirm new profile authorization. Rotation is NOT verified. Do not assume the script ran. Backend and listener were instructed to stop; actual shutdown not confirmed. Stevenson shuts down development services during breaks; check ports on return rather than assuming terminals remain running.
 
