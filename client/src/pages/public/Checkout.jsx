@@ -166,7 +166,7 @@ export default function Checkout() {
       // Preserve uncertain payment attempts for reconciliation.
       if (
         err.response?.status === 409 &&
-        ["ALREADY_BOOKED", "PENDING_ONLINE_ORDER", "CHECKOUT_CONFLICT", "ACCOUNT_MISMATCH"].includes(err.response?.data?.code) &&
+        ["ALREADY_BOOKED", "CLASS_FULL", "PENDING_ONLINE_ORDER", "CHECKOUT_CONFLICT", "ACCOUNT_MISMATCH"].includes(err.response?.data?.code) &&
         !orderKnown
       ) {
         setAttempt(null);

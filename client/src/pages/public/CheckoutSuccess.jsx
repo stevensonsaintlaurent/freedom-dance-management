@@ -15,7 +15,7 @@ export default function CheckoutSuccess() {
   const [params] = useSearchParams();
 
   const { user, isLoading } = useAuth();
-  const { attempt, complete } = useCart();
+  const { attempt, complete, setAttempt } = useCart();
 
   const sessionId = params.get("session_id");
 
@@ -148,8 +148,8 @@ export default function CheckoutSuccess() {
             </h2>
 
             <p>
-              Your unpaid reservation has been released. You can start a new
-              booking.
+              Your unpaid reservation has been released. Review your cart
+              and try again when you are ready.
             </p>
 
             <button
@@ -164,13 +164,13 @@ export default function CheckoutSuccess() {
                   attempt?.owner === user?.id &&
                   attempt?.orderId === order.id
                 ) {
-                  complete();
+                  setAttempt(null);
                 }
 
-                window.location.assign("/schedule");
+                window.location.assign("/cart");
               }}
             >
-              Start a new booking
+              Review cart and try again
             </button>
           </div>
         )}
