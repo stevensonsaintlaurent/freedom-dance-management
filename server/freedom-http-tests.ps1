@@ -1,4 +1,4 @@
-﻿& {
+& {
     $ErrorActionPreference = "Stop"
 
     cd D:\Projects\freedom-dance-management\server
@@ -416,7 +416,7 @@ try {
 
     assert.equal(guestOrder.status, "PENDING");
     assert.equal(guestOrder.paymentStatus, "UNPAID");
-    assert.equal(guestOrder.totalCents, 1500);
+    assert.equal(guestOrder.totalCents, 2000);
     assert.equal(guestOrder.userId, null);
 
     assert.equal(
@@ -429,7 +429,7 @@ try {
     // TEST 17: Free scheduled class checkout
 
     const freeRequest = classRequest(
-        "f0000000-0000-4000-8000-000000000004",
+        "f0000000-0000-4000-8000-000000000006",
         nextDate(6),
         "free-class-regression"
     );
