@@ -3,10 +3,10 @@
 > **Project status:** In development  
 > **Started:** November 16, 2026  
 > **Developer:** Stevenson  
-> **Current phase:** Phase 7 — Stripe sandbox integration, recovery and membership regression  
-> **Next task:** Verify historical expired checkout in browser, then test populated-cart recovery and matching lock release.  
-> **Last updated:** December 22, 2026  
-> **Milestones:** 7 of 14 historically verified within scope; additional milestones partially verified. Not production-ready.
+> **Current phase:** Manual payments and membership launch verification  
+> **Next task:** Restore local services, then create two synthetic class orders (Pay at Studio and Zelle) and verify staff payment recording.  
+> **Last updated:** December 23, 2026  
+> **Milestones:** Stripe sandbox acceptance tracker 13/13 complete; overall launch readiness remains incomplete.
 
 A full-stack studio management application for dancers, instructors, managers, and administrators. Build and test this application separately from the existing [Freedom Dance Studio website](https://vegasfreedomdancestudio.com/), then deploy the validated replacement on the existing `vegasfreedomdancestudio.com` domain. Keep the current public site online until cutover.
 
@@ -64,7 +64,118 @@ A full-stack studio management application for dancers, instructors, managers, a
 
 ---
 
-# Current Development Checkpoint — December 22, 2026
+# Current Development Checkpoint — December 23, 2026
+
+**Read this section first on return.** Older checkpoints below are retained for history, not instructions to repeat completed work.
+
+## Completed: Stripe sandbox acceptance (13/13)
+
+- [x] Successful Stripe test payment
+- [x] Payment confirmation page
+- [x] Genuine expiration webhook
+- [x] Expired reservation cancellation
+- [x] Webhook signature validation
+- [x] Webhook concurrency protection
+- [x] Duplicate webhook protection
+- [x] Database capacity release
+- [x] Checkout capacity release
+- [x] Concurrent overbooking protection (five consecutive stress runs passed; earlier unexplained failure not reproduced)
+- [x] Expired checkout recovery (populated cart unlocked, fresh checkout created; historical order unchanged)
+- [x] Genuine successful payment webhook
+- [x] Automatic cart cleanup (browser displayed empty cart and navbar count zero; refresh not independently documented)
+
+This is the scoped sandbox tracker, not overall production readiness. No more payments are needed for the completed order.
+
+### Verified evidence
+
+- Local test order `178d3d4e-240b-4852-b157-18f121a16018`, reference `FDS-ORD-20261222-e81d5cb0-76e5-45ca-bef4-b08eb0394ce4`.
+- Payment `a38efe33-6663-41c1-b8c0-1e60e985acf3`, $20 USD, SUCCEEDED, test mode, paidAt and Stripe payment intent present.
+- Order COMPLETED / PAID, totalCents and paidCents both 2000; exactly one payment and one FULFILLED item; TEST - Beginner Salsa booking CONFIRMED (January 4, 2027).
+- Genuine event `evt_1UpdgKDNnvMiDEdxOEoaaIeE`, checkout.session.completed, HTTP 200 at 03:45:30 +03:00 December 23. Database exactly one PROCESSED event, attemptCount 1, matching session, processedAt present, test mode.
+- Browser displayed payment confirmed and empty cart. Read-only database assertions all passed. A later CLI WebSocket close occurred after successful delivery; reconnect only if needed for future Stripe testing.
+- Old expired order `5641b8ec-2c84-4610-8516-5db461f0c1d9` remained unchanged during recovery verification.
+- Sandbox account `acct_1UjlVVDNnvMiDEdx`, CLI profile `fds-secure-sandbox`, CLI 1.56.4. Previously exposed CLI signing secret rotation remains unverified; temporary reuse was limited to local sandbox testing. Never reuse it in production. Production Stripe/payment flags remain intentionally disabled pending secure implementation and configuration.
+
+## Git checkpoint and shutdown
+
+Latest observed baseline commit: `37e874b` (local master and origin/master tracking ref at time of inspection). Latest observed uncommitted change: `client/src/data/plans.js` removes only three console.log debugging statements. Preserve it. No new application source changes were made during today's payment verification. User plans to push to GitHub; push success is not yet verified. This README is based on the previously generated full README, not a fresh checkout of the user's repository.
+
+Save this README at the repository root (or update the existing client README if that is the chosen documentation location; avoid conflicting copies). Review before committing:
+
+```powershell
+cd D:\Projects\freedom-dance-management
+git status --short
+git --no-pager diff -- client/src/data/plans.js
+git diff --check
+git add README.md client/src/data/plans.js
+git diff --cached --stat
+git commit -m "Document completed Stripe sandbox testing and remove pricing debug logs"
+git push
+```
+
+Adjust README path if saving under client. Do not stage secrets, .env files or unrelated changes. If no changes are staged, skip commit. Stop development terminals with Ctrl+C before taking a break; PostgreSQL may remain running.
+
+## First actions on return — restore services, not Stripe
+
+User normally shuts down all development terminals when taking a break. Check actual state first; do not assume services are running. Manual payment tests do not require Stripe, and the existing service explicitly permits synthetic manual payments in local test mode with external payments disabled.
+
+Terminal 4 — inspect state:
+
+```powershell
+cd D:\Projects\freedom-dance-management
+git status --short
+git log -3 --oneline
+Get-NetTCPConnection -State Listen -ErrorAction SilentlyContinue | Where-Object { $_.LocalPort -in 5173,5001,51212,5432 } | Select-Object LocalAddress,LocalPort,OwningProcess
+```
+
+Terminal 2 — if backend is stopped:
+
+```powershell
+cd D:\Projects\freedom-dance-management\server
+$env:NODE_ENV = "test"
+$env:FDS_STRIPE_SANDBOX = "false"
+npm start
+```
+
+Terminal 1 — if frontend is stopped, use the previously verified local proxy mode:
+
+```powershell
+cd D:\Projects\freedom-dance-management\client
+npm run dev -- --mode stripe-sandbox --port 5173 --strictPort
+```
+
+The frontend mode is used for the known local proxy to port 5001; backend Stripe remains disabled. Verify frontend HTTP 200 and both direct and proxied health endpoints before testing. Terminal 4:
+
+```powershell
+Invoke-RestMethod http://127.0.0.1:5001/api/health
+Invoke-RestMethod http://localhost:5173/api/health
+```
+
+Require environment=test, databaseVerified=true, and stripeSandbox, stripeEnabled, paymentsEnabled, emailEnabled, smsEnabled, aiEnabled, notificationWorkerEnabled all false. If a port is already occupied, identify its process before stopping anything. Terminal 3 Prisma Studio optional; Terminal 5 Stripe listener stays stopped.
+
+## Next task: cash and Zelle — not yet executed
+
+Code review completed December 23: `server/src/services/paymentService.js`, `controllers/paymentController.js`, `validators/paymentValidator.js`, `routes/paymentRoutes.js`, `routes/orderRoutes.js`. Existing `client/src/pages/manager/OrderManagement.jsx` provides staff UI. No rebuild required. Service validates active ADMIN/MANAGER, full amount, unpaid pending manual order, unique request ID and case-insensitive external reference, then creates MANUAL payment and fulfills order in serializable transaction. Non-cash methods require external reference. ZELLE orders require ZELLE recording method. Production payment gate remains closed.
+
+1. Log in locally as Stripe Tester (`stripe.tester@example.invalid`; use existing password, never store it here).
+2. Create two new paid test class reservations for distinct available occurrences, one PAY_AT_STUDIO and one ZELLE. Avoid already purchased January 4 Beginner Salsa. No real cash or Zelle transfer. Capture both order IDs/references; verify PENDING/UNPAID and booking PENDING.
+3. Use authorized test manager/admin to record full synthetic cash and Zelle amounts through existing manager interface. Use unique synthetic Zelle reference. Verify HTTP and database: COMPLETED/PAID, one MANUAL SUCCEEDED payment each, correct amount, recordedById, isLiveMode=false, FULFILLED items, CONFIRMED bookings.
+4. Verify unauthorized member/guest rejection, wrong amount rejection, same request replay, different request duplicate rejection, missing Zelle reference and duplicate external reference rejection. Prefer consolidated HTTP test with isolated fixtures and exact cleanup; preserve existing orders. Do not assume UI success proves authorization.
+5. Existing `server/freedom-http-tests.ps1` requires external flags false and has older hardcoded class price 1500; current test Salsa price was 2000. Review full script and fixture assumptions before running; it may create records. Do not blindly run or reset database.
+
+## Launch-critical work after manual payments
+
+- Membership purchase, activation, eligibility, entitlement redemption (Batch C), duplicate protection and HTTP regression.
+- Dancer/instructor/manager/admin dashboards and permission boundaries; registration/login and booking/cancellation.
+- Resend transactional email and receipts, safe production configuration. SMS/Twilio and AI can follow launch if not essential; keep disabled until ready.
+- Confirm real January schedule, instructor data, pricing and membership terms with owner. Frontend schedule currently supplies selection; verify authoritative backend persistence and pricing before production. Never seed test records into production.
+- Reconcile production Prisma migrations, provision production PostgreSQL, backups, secure sessions/CORS, environment secrets, production payment enablement and Stripe live webhook validation. No live payment until safeguards are verified.
+- Deploy backend to Render and frontend to Netlify; staging smoke tests and rollback plan. Preserve current public website until validated cutover on vegasfreedomdancestudio.com.
+- Target initial launch January 4, 2027 (proposed, not guaranteed). Prioritize essential features, invite existing members first, then public registration.
+
+---
+
+# Historical Development Checkpoint — December 22, 2026 (superseded)
 
 **Resume here:** Browser recovery test has not yet been performed. Backend and frontend health checks passed. No new payment is needed. This checkpoint supersedes earlier resume instructions; historical sections remain for reference.
 
