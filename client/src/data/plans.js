@@ -379,3 +379,4 @@ export const formatPrice = (priceCents) => {
     maximumFractionDigits: 2,
   }).format(priceCents / 100);
 };
+console.log(formatPrice(studioPricing.monthlyBasicCents));
