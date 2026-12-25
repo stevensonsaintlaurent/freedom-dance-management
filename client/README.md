@@ -3,17 +3,17 @@
 > **Project status:** In development  
 > **Started:** November 16, 2026  
 > **Developer:** Stevenson  
-> **Current phase:** Manual payments and membership launch verification  
-> **Next task:** Restore local services, then create two synthetic class orders (Pay at Studio and Zelle) and verify staff payment recording.  
-> **Last updated:** December 23, 2026  
-> **Milestones:** Stripe sandbox acceptance tracker 13/13 complete; overall launch readiness remains incomplete.
+> **Current phase:** Customer frontend verification — membership booking and cancellation  
+> **Next task:** Restore local services; verify the outstanding December 30 test reservation and credit balance, then commit frontend corrections.  
+> **Last updated:** December 25, 2026  
+> **Milestones:** 207 tracked successful checks; core local membership and payment workflows tested; production readiness incomplete.
 
 A full-stack studio management application for dancers, instructors, managers, and administrators. Build and test this application separately from the existing [Freedom Dance Studio website](https://vegasfreedomdancestudio.com/), then deploy the validated replacement on the existing `vegasfreedomdancestudio.com` domain. Keep the current public site online until cutover.
 
 ## Project in Action
 
 - **Live app:** Not deployed yet
-- **GitHub repository:** Add repository URL when available
+- **GitHub repository:** https://github.com/stevensonsaintlaurent/freedom-dance-management
 - **Website:** https://vegasfreedomdancestudio.com/
 - **Frontend development:** http://localhost:5173
 - **Backend development:** http://localhost:5000
@@ -64,9 +64,333 @@ A full-stack studio management application for dancers, instructors, managers, a
 
 ---
 
-# Current Development Checkpoint — December 23, 2026
+# Current Development Checkpoint — December 25, 2026
 
-**Read this section first on return.** Older checkpoints below are retained for history, not instructions to repeat completed work.
+**Resume here.** All older checkpoints are historical. The owner is taking a break and normally shuts down all development terminals. Target initial launch: January 4, 2027, subject to production readiness. Keep the existing public website online until validated cutover.
+
+## Verified progress
+
+207 tracked successful checks (cumulative development checks, including UI observations and overlapping checks; not 207 independent automated tests or a launch-readiness percentage).
+
+| December 25 batch                                 | Checks | Cumulative |
+| ------------------------------------------------- | -----: | ---------: |
+| Starting December 24 checkpoint                   |    100 |        100 |
+| Membership reconciliation, rollback               |     10 |        110 |
+| Attendance authorization and reconciliation       |     16 |        126 |
+| Membership limits and unlimited redemption        |     11 |        137 |
+| Conflicting configuration protection              |      6 |        143 |
+| Weekly limit and expiration HTTP tests            |     12 |        155 |
+| Late cancellation service tests                   |     10 |        165 |
+| Customer dashboard observations                   |      6 |        171 |
+| Membership booking controls                       |      4 |        175 |
+| Reservation confirmation                          |      3 |        178 |
+| Reservation history and unchanged private credits |      6 |        184 |
+| Early cancellation UI                             |      6 |        190 |
+| Frontend patch and build checks                   |      5 |        195 |
+| Improved booking confirmation UI                  |      6 |        201 |
+| Bookings page navigation and display              |      6 |        207 |
+
+- Reconciliation tested reserved/consumed/released transitions, repeated operations and rollback; original records preserved.
+- Attendance tested guest/member rejection, manager/admin/assigned instructor access, invalid and future attendance rejection, PRESENT consumption, repeat protection, ABSENT/NO_SHOW restoration and clearing attendance. Unassigned instructor isolation remains to be tested. Preserve existing ABSENT/NO_SHOW credit restoration unless owner approves a different policy.
+- Weekly allowance independently exhausted while monthly credits remained; following week's booking accepted; early cancellation restored both. Monthly exhaustion was tested with weekly exhaustion, not independently with weekly credit remaining.
+- Expired membership rejected even when status ACTIVE; class beyond expiry rejected; unlimited membership allowed multiple reservations. No new orders/payments in redemption tests.
+- Late cancellation within 24 hours consumed both monthly and weekly credits; repeated cancellation did not consume again; four ledger rows verified. Synthetic class deactivated, audit history retained. This was a direct service test, not a new HTTP late-cancellation test.
+- Public self-service eligibility rejects unlimited plans combined with finite monthly or weekly limits. Existing 12/12 eligibility and new 6/6 configuration tests passed. Staff-side plan validation remains pending. Permanent new test: `server/src/scripts/testMembershipConfiguration.mjs`. Database behavioral scripts from today are not yet saved as reusable regression files.
+
+## Git checkpoint
+
+Repository: https://github.com/stevensonsaintlaurent/freedom-dance-management
+
+Latest verified pushed commit: `1a8f6fc` — Protect membership eligibility and verify cancellation policies. `master` tracks `origin/master` after successful `git push --set-upstream origin master`. Previous commit `dfb058b` completed HTTP regression and membership redemption testing.
+
+**Uncommitted frontend changes — preserve them:**
+
+- `client/src/pages/dashboard/Workspace.jsx`: cancellation eligibility checks status, membership flag, attendance, Las Vegas date/time; same-day button hidden if start time unavailable.
+- `client/src/pages/public/BookClass.jsx`: hide individual purchase option after successful membership booking for selected session.
+- `client/src/components/checkout/MembershipBooking.jsx`: improved confirmation, reference, no additional payment message, link to `/dancer/bookings`.
+
+Production build passed in 3.25 seconds and whitespace validation passed. Bundle-size warning remains. Purchase-button suppression is page-session state, not persistent across reloads; backend duplicate protection remains essential. Booking confirmation and link navigation visually verified. Bookings page heading fully visible at top; original dashboard heading and sidebar clipping still need checking. Do not claim layout fixed; no layout patch was applied.
+
+## First actions on return (Windows PowerShell)
+
+Terminal 4:
+
+```powershell
+cd D:\Projects\freedom-dance-management
+git status --short
+git log -3 --oneline
+git --no-pager diff --stat
+Get-NetTCPConnection -State Listen -ErrorAction SilentlyContinue | Where-Object { $_.LocalPort -in 5173,5001,51212,5432 } | Select-Object LocalAddress,LocalPort,OwningProcess
+```
+
+Restart only stopped services. PostgreSQL may still be running. Do not discard frontend edits or kill unrelated Node processes.
+
+Terminal 2 (backend):
+
+```powershell
+cd D:\Projects\freedom-dance-management\server
+$env:NODE_ENV="test"
+$env:FDS_STRIPE_SANDBOX="false"
+npm start
+```
+
+Terminal 1 (frontend):
+
+```powershell
+cd D:\Projects\freedom-dance-management\client
+npm run dev -- --mode stripe-sandbox --port 5173 --strictPort
+```
+
+Terminal 4 health checks:
+
+```powershell
+Invoke-RestMethod http://127.0.0.1:5001/api/health | ConvertTo-Json
+Invoke-RestMethod http://localhost:5173/api/health | ConvertTo-Json
+```
+
+Require environment test, databaseVerified true, success true; stripeSandbox, stripeEnabled, paymentsEnabled, emailEnabled, smsEnabled, aiEnabled, notificationWorkerEnabled all false. Local PostgreSQL only. No Stripe listener required for this task.
+
+## Exact next task — finish customer frontend verification
+
+Sign in locally as synthetic `dancer1@example.invalid` using the established local test password. Do not use real customer data. The latest confirmed test reservation is **Intermediate Bachata, December 30, 2026, 7 PM Las Vegas time**, booking reference `476eefdf-f90a-45e7-a37e-1ef94aff411b`. This is a reference, not necessarily the database booking ID. It was intentionally left confirmed before the break. Do not book again.
+
+1. Open http://localhost:5173/dashboard and scroll to top. Verify four group credits remaining (not yet visually confirmed), 60 private lesson minutes unchanged, heading fully visible. Original balance was five.
+2. Open http://localhost:5173/dancer/bookings. Find December 21 past reservation; verify no cancellation button. The upcoming December 30 reservation still has a cancellation button, already verified.
+3. Cancel only the latest December 30 reservation identified above, if still future and at least 24 hours away. Confirm CANCELLED, $0, button disappears. Return to dashboard and verify five group credits and 60 private minutes. If resuming after the early cancellation window, do not assume restoration; use a new safe fixture or inspect state first.
+4. If needed, inspect the ledger for this booking reference to confirm reserve/release and no additional charges. Earlier browser cancellation restored the original balance; intermediate four-credit display was not captured.
+5. Review sidebar clipping and heading at top. Fix only reproducible layout issues. Verify same-day cancellation data availability and build before committing.
+
+After verification, Terminal 4:
+
+```powershell
+cd D:\Projects\freedom-dance-management\client
+npm run build
+if ($LASTEXITCODE -ne 0) { throw "Build failed" }
+cd ..
+git diff --check
+git status --short
+git add client/src/pages/dashboard/Workspace.jsx client/src/pages/public/BookClass.jsx client/src/components/checkout/MembershipBooking.jsx client/README.md
+git diff --cached --stat
+git commit -m "Improve customer membership booking and cancellation interface"
+if ($LASTEXITCODE -ne 0) { throw "Commit failed" }
+git push
+if ($LASTEXITCODE -ne 0) { throw "Push failed" }
+git status --short
+```
+
+Review staged changes before committing; include README only after installing this update. Do not stage secrets. Commit and push of frontend corrections are NOT yet verified.
+
+## Local fixture notes
+
+- Dancer1 monthly subscription `ee9e242b-1b55-4d05-ad3c-eb4f0d26b941`, group entitlement `4800ec76-12c4-4c04-b06c-faf6e4cdaee3`: allocated 8, original reserved 3, consumed 0, remaining 5; latest browser reservation expected reserved 4, remaining 4 until cancelled. Expiry January 4, 2027 10:49:40.616 UTC. Private allowance 60 minutes.
+- Isolated edge customer `8544cb43-c8da-48c3-99df-03836ca8efc5`, email `membership-edge-d53996ae-fb35-4b18-8cbb-c0e438307164@example.invalid`, nonpublic plan `2b4e1b4b-08e4-4000-b636-bba281e92afd`, active subscription `339c5e6f-c253-4f19-8464-eeb7998ed91e`, expired subscription `6285aea3-1486-407b-b81e-03581fe8eaa9`. Active allocation four monthly and one weekly; late cancellation intentionally consumed one of each. Do not assume pristine fixture on rerun. No production data involved.
+
+## Remaining launch priorities
+
+1. Finish customer verification and commit frontend fixes; then instructor/manager/admin browser workflows and role isolation.
+2. Validate actual class schedules, updated prices and membership policies with owner; do not deploy synthetic fixtures. Reconcile frontend schedule with backend booking records.
+3. Staff-side plan validation, payment-specific HTTP authorization/amount/reference tests, independent monthly limit edge case, and reusable behavioral regressions. Confirm supported membership scope; private lesson redemption, couples and recurring billing are not established by today's group-class tests.
+4. Resend email setup and verification; defer SMS and AI if necessary. Resolve production database migration history and prepare clean production data, backups and secure environment configuration.
+5. Production Stripe configuration, fresh webhook secret and live-mode safeguards; production payment flags currently intentionally disabled. Sandbox success is not live-payment readiness.
+6. Render backend and Netlify frontend staging, end-to-end smoke tests, then controlled cutover of vegasfreedomdancestudio.com with rollback plan. January 4 is a target, not a promise.
+
+## Documentation and shutdown
+
+This update is based on the complete December 24 README delivered in chat, preserving earlier development history. The local README previously appeared older than that delivered copy; review local changes before replacing it. Save this file to `D:\Projects\freedom-dance-management\client\README.md`. Stop terminals with Ctrl+C before closing; PostgreSQL may remain running. Preserve uncommitted frontend edits. No production deployment performed today.
+
+---
+
+# Historical Development Checkpoint — December 24, 2026 (superseded)
+
+**Historical record only.** The reconciliation test subsequently passed on December 25. Follow the December 25 checkpoint above instead. The goal is a safe initial launch around January 4, 2027 (target, not a guarantee), with the existing public website kept online until cutover.
+
+## Completed verification
+
+| Suite                                   | Result                | Scope                                                                                               |
+| --------------------------------------- | --------------------- | --------------------------------------------------------------------------------------------------- |
+| Stripe sandbox acceptance               | 13/13                 | Local sandbox only; genuine successful and expiration webhooks, recovery, capacity and cart cleanup |
+| Cash and Zelle                          | Both workflows passed | Customer checkout and manager UI recording, database fulfillment                                    |
+| Manual payment security                 | 16/16                 | Direct service checks, eight per method                                                             |
+| Membership purchase and activation      | 26/26                 | Previously documented service suite                                                                 |
+| Membership eligibility                  | 12/12                 | Self-service eligibility rules                                                                      |
+| Original HTTP integration               | 20/20                 | Full suite executed successfully December 24                                                        |
+| Membership reservation and cancellation | 13/13                 | Actual HTTP endpoints and database ledger                                                           |
+| Reconciliation / attendance             | Pending               | Next test not executed                                                                              |
+
+These suites overlap and are not an overall project completion percentage. Production payment enablement, deployment and real data are still pending.
+
+### Cash and Zelle verification
+
+Two $20 synthetic orders were created through the customer UI and recorded through the manager UI. Both transitioned from PENDING/UNPAID/RESERVED to COMPLETED/PAID/FULFILLED with confirmed reservations. Cash order `30cb53ab-e026-47ff-a543-bbe9d20b3150`, payment `6435d973-4505-4d91-8d84-dab1ae779399`; Zelle reference `FDS-ORD-20261223-317252d0-9192-4fce-9ab5-3374a0bc46c5`. Zelle stored reference was `payment transactionTEST-ZELLE-20261223-001` rather than the intended `TEST-ZELLE-20261223-001`; origin of extra text unverified, no backend prefix found. Preserve the record. No real money transferred.
+
+Direct service checks for each method: identical request reused, customer forbidden, unauthenticated rejected, changed amount with same key rejected, second payment on completed order rejected, original records unchanged, exactly one successful payment, reservation confirmed. Still test HTTP payment authorization, fresh-key incorrect amount on pending order, and duplicate external reference across orders. Review manual-payment UI recovery from definitive 409 errors (attempt may remain locked).
+
+### Original HTTP suite — complete
+
+`server/freedom-http-tests.ps1` updated expected paid-class price from 1500 to 2000 cents and free fixture ID from suffix 000004 to 000006. Full run passed all 20 checks: environment, public membership catalog/details/quote, guest rejection, synthetic login, active membership, data isolation, role permissions, account mismatch, duplicate active membership, manager/admin access, no financial changes from authorization, paid guest checkout, free checkout, free idempotency, financial integrity, logout/revocation.
+
+Free synthetic class `f0000000-0000-4000-8000-000000000006`: TEST - Free Beginner Class, Saturday 10 AM, 60 minutes, capacity 20, zero price, description FDS_LOCAL_TEST_FIXTURE. Existing five paid fixtures remain $20. Guest order `c5dbb1d3-a09b-41b5-9957-660457840878`; free order `c1baf281-75bf-42b5-8443-3829747d754a`. Do not rerun just to reproduce success; suite creates records.
+
+### Membership Batch C — existing implementation and verified results
+
+- `server/src/services/membershipRedemptionService.js`: serializable reservation, participant ownership, active account/phone, class date and availability, capacity, duplicate protection, allowance reservation, usage ledger, cancellation and reconciliation.
+- `server/src/controllers/membershipRedemptionController.js`: strict UUID/date validation and error mapping.
+- `server/src/routes/weeklyBookingRoutes.js`: authenticated POST `/api/weekly-bookings/membership`, PATCH `/api/weekly-bookings/membership/:id/cancel`. No separate membershipRedemptionRoutes file is needed.
+- `server/src/routes/customerRoutes.js`: inline customer overview; no separate customerController needed. Membership-linked reservations visible through `/api/customer/overview`.
+- `server/src/controllers/attendanceController.js`: staff-only attendance, instructor ownership, rejects future membership attendance, calls reconciliation in transaction. `weeklyBookingController.js` also calls reconciliation on manager cancellation; complete behavior still needs tests.
+- `membershipEntitlementService.js`: allocation and summary; weekly boundaries use Monday midnight America/Los_Angeles, clipped to membership period. `membershipAccessService.js`: account-scoped membership summaries.
+- Frontend: `client/src/api/membershipApi.js`, `components/checkout/MembershipBooking.jsx`, `pages/public/BookClass.jsx`, `pages/dashboard/Workspace.jsx`. Booking, cancellation and balances implemented, browser workflow not yet verified.
+
+13 HTTP checks passed: local safety, both synthetic dancers authenticated, guest rejected, other dancer rejected, confirmed zero-price membership reservation, exactly one reserved credit, identical request reused, duplicate class rejected, dashboard visibility, other dancer cancellation rejected, early cancellation restores credit, repeated cancellation cannot restore extra credit, financial and ledger integrity.
+
+Exact test fixture: subscription `ee9e242b-1b55-4d05-ad3c-eb4f0d26b941`, owner `dancer1@example.invalid`, plan `4dbb102a-6271-479e-8e1e-f55751cedc4c`, ACTIVE MANUAL, period ends 2027-01-04T10:49:40.616Z. Test booking `d8d967ba-c02b-4557-b661-e427de027acc`, TEST - Open Level Konpa, December 26, 2026, now CANCELLED. Two usage records (reserve and release). Final balance allocated 8, reserved 3, consumed 0, remaining 5. Existing three reservations preserved. No orders or payments created.
+
+Latest expected local counts: orders 26, payments 16, plans 11, subscriptions 6, participants 6, entitlements 28, billing 4, bookings 39 (38 observed after HTTP suite plus one verified membership booking). Recheck if needed; not production data.
+
+## Existing business rules requiring owner approval
+
+Early cancellation at least 24 hours before class releases credit; late cancellation consumes credit; after start or recorded attendance customer cancellation rejected. PRESENT consumes credit; ABSENT and NO_SHOW release credit; clearing attendance returns to reserved state, subject to allowance availability. Recommendation: consume no-show credit, but do not change policy without approval. Restricted selected-day plans fail closed. Private lesson and studio access redemption, recurring billing, couples/commitment and special plan restrictions require separate scope verification. Retry after cancellation can return original cancelled booking; verify frontend behavior and decide whether to change. Do not advertise unsupported self-service features.
+
+## First actions on return
+
+The owner shuts down development terminals during breaks. PostgreSQL may remain running. Check actual state before starting services.
+
+Terminal 4:
+
+```powershell
+cd D:\Projects\freedom-dance-management
+git status --short
+git log -3 --oneline
+Get-NetTCPConnection -State Listen -ErrorAction SilentlyContinue | Where-Object { $_.LocalPort -in 5173,5001,51212,5432 } | Select-Object LocalAddress,LocalPort,OwningProcess
+```
+
+Terminal 2, if backend stopped:
+
+```powershell
+cd D:\Projects\freedom-dance-management\server
+$env:NODE_ENV = "test"
+$env:FDS_STRIPE_SANDBOX = "false"
+npm start
+```
+
+Terminal 1, if frontend stopped:
+
+```powershell
+cd D:\Projects\freedom-dance-management\client
+npm run dev -- --mode stripe-sandbox --port 5173 --strictPort
+```
+
+Terminal 4:
+
+```powershell
+Invoke-RestMethod http://127.0.0.1:5001/api/health
+Invoke-RestMethod http://localhost:5173/api/health
+```
+
+Require environment=test, databaseVerified=true, all external service flags false (stripeSandbox, stripeEnabled, paymentsEnabled, emailEnabled, smsEnabled, aiEnabled, notificationWorkerEnabled). Frontend mode provides known proxy to 5001; it does not authorize Stripe payments. Terminal 3 Prisma Studio optional; Terminal 5 Stripe listener unnecessary. Identify process before stopping occupied ports.
+
+## Exact next task — reconciliation test (not yet run)
+
+Use the actual reconciliation service in a serializable transaction on the cancelled synthetic booking. Check original booking, usage rows and entitlement snapshots; transition to reserved, consumed, repeat consumed (no extra ledger row), reserved, released, consumed, released; check deltas and ledger net zero; force rollback and deep-compare original snapshots. This is a direct service test, not attendance HTTP coverage. A runnable command follows.
+
+```powershell
+cd D:\Projects\freedom-dance-management\server
+$ErrorActionPreference = "Stop"
+$env:NODE_ENV = "test"
+$env:FDS_STRIPE_SANDBOX = "false"
+@'
+import assert from "node:assert/strict";
+import prisma, { verifyTestDatabase } from "./src/lib/prisma.js";
+import { reconcileMemberBooking, serial } from "./src/services/membershipRedemptionService.js";
+const bookingId="d8d967ba-c02b-4557-b661-e427de027acc";
+const subscriptionId="ee9e242b-1b55-4d05-ad3c-eb4f0d26b941";
+const rollback=new Error("EXPECTED_TEST_ROLLBACK");
+let passed=0;
+const pass=m=>console.log(`PASS ${++passed}: ${m}`);
+const snapshot=async db=>({
+ booking:await db.weeklyClassBooking.findUniqueOrThrow({where:{id:bookingId}}),
+ usages:await db.membershipUsage.findMany({where:{weeklyClassBookingId:bookingId},orderBy:{id:"asc"}}),
+ entitlements:await db.membershipEntitlement.findMany({where:{subscriptionId},orderBy:{id:"asc"}})
+});
+try {
+ await verifyTestDatabase();
+ const original=await snapshot(prisma);
+ assert.equal(original.booking.status,"CANCELLED");
+ assert.equal(original.booking.guestEmail,"dancer1@example.invalid");
+ const reserve=original.usages.find(u=>u.action==="RESERVE");
+ assert.ok(reserve);
+ const e=original.entitlements.find(e=>e.id===reserve.entitlementId);
+ assert.ok(e); assert.equal(e.isUnlimited,false);
+ const manager=await prisma.user.findUniqueOrThrow({where:{email:"manager@example.invalid"}});
+ assert.equal(manager.role,"MANAGER"); assert.equal(manager.isActive,true);
+ pass("Synthetic test records verified");
+ try {
+  await serial(async tx=>{
+   const check=async(r,c)=>{
+    const current=await tx.membershipEntitlement.findUniqueOrThrow({where:{id:e.id}});
+    assert.equal(current.reservedUnits,e.reservedUnits+r);
+    assert.equal(current.consumedUnits,e.consumedUnits+c);
+   };
+   const reconcile=async target=>assert.equal(await reconcileMemberBooking(tx,bookingId,target,manager.id),true);
+   await reconcile("reserved"); await check(1,0); pass("Credit reserved");
+   await reconcile("consumed"); await check(0,1); pass("Credit consumed");
+   const count=await tx.membershipUsage.count({where:{weeklyClassBookingId:bookingId}});
+   await reconcile("consumed"); await check(0,1);
+   assert.equal(await tx.membershipUsage.count({where:{weeklyClassBookingId:bookingId}}),count);
+   pass("Repeated consumption idempotent");
+   await reconcile("reserved"); await check(1,0); pass("Attendance correction");
+   await reconcile("released"); await check(0,0); pass("Reservation released");
+   await reconcile("consumed"); await check(0,1); pass("Consumed state supported");
+   await reconcile("released"); await check(0,0); pass("Consumed credit restored");
+   const rows=await tx.membershipUsage.findMany({where:{weeklyClassBookingId:bookingId}});
+   assert.equal(rows.reduce((n,u)=>n+u.reservedUnitsDelta,0),0);
+   assert.equal(rows.reduce((n,u)=>n+u.consumedUnitsDelta,0),0);
+   pass("Ledger balanced"); throw rollback;
+  });
+  throw new Error("Transaction did not roll back");
+ } catch(error){if(error!==rollback)throw error;}
+ assert.deepEqual(await snapshot(prisma),original);
+ pass("All temporary changes rolled back");
+ console.log(`ALL ${passed} RECONCILIATION TESTS PASSED`);
+} catch(error){console.error("[FAIL]",error.message);process.exitCode=1;}
+finally{await prisma.$disconnect();}
+'@ | node --input-type=module
+if ($LASTEXITCODE -ne 0) { throw "Membership reconciliation tests failed." }
+```
+
+Expected 10 checks; no persistent changes. Send output before continuing. Do not repeat earlier successful suites unnecessarily.
+
+## Remaining launch work in priority order
+
+1. Reconciliation test above; attendance HTTP permissions, past/future checks, correction and cancellation integration; late cancellation, expired/inactive membership, unlimited, exhausted and weekly/monthly allowances, concurrent reservations and class capacity. Use isolated fixtures; preserve existing records.
+2. Browser membership booking/cancellation/dashboard, final role dashboards and permissions, authentication, checkout and manual payment edge cases. Confirm business policies and supported plan types.
+3. Confirm actual January schedule, instructors, rooms, pricing, membership terms and authoritative server-side class IDs/prices. Frontend currently supplies class selection; do not trust client pricing. No synthetic records in production.
+4. Resend transactional email/receipts and safe delivery tests. Defer Twilio SMS and AI if not essential; keep disabled until ready.
+5. Production PostgreSQL and migration reconciliation, backup/restore, secure environment, cookie/CORS configuration, payment production gate implementation and Stripe live webhook safeguards. Sandbox success does not authorize real payments. Previously exposed local CLI signing secret rotation remains unverified; use fresh distinct production secrets.
+6. Render backend, Netlify frontend, staging smoke tests, rollback plan, then validated cutover on existing vegasfreedomdancestudio.com. Invite existing members first. January 4 target conditional on readiness.
+
+## Git and shutdown checkpoint
+
+Latest verified baseline `3fd99be` (master and origin/master at restart). Only observed working-tree change `server/freedom-http-tests.ps1` (two fixture corrections plus UTF-8 BOM removal; LF/CRLF warning). No application implementation changes today. New free fixture and test records are local database changes, not Git changes. README destination is `client/README.md` (existing repository location). This updated document is based on the last available complete README, not a fresh checkout; preserve any additional local edits when replacing it.
+
+```powershell
+cd D:\Projects\freedom-dance-management
+git status --short
+git --no-pager diff -- server/freedom-http-tests.ps1
+git diff --check
+git add client/README.md server/freedom-http-tests.ps1
+git diff --cached --stat
+git commit -m "Document membership redemption and completed HTTP regression tests"
+git push
+```
+
+Review before staging; skip commit if nothing staged. Never stage secrets or .env files. Commit/push not yet verified. Stop frontend/backend and any Prisma Studio or Stripe listener with Ctrl+C before break. PostgreSQL may remain running.
+
+---
+
+# Historical Development Checkpoint — December 23, 2026 (superseded)
+
+**Historical record only.** Follow the December 25 checkpoint above.
 
 ## Completed: Stripe sandbox acceptance (13/13)
 
