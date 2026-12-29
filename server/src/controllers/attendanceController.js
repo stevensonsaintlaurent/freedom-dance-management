@@ -1,5 +1,6 @@
 import { reconcileMemberBooking, serial } from "../services/membershipRedemptionService.js";
 import prisma from "../lib/prisma.js";
+import { localToUtc } from "../utils/rentalDateTime.js";
 
 const ALLOWED_ROLES = ["INSTRUCTOR", "MANAGER", "ADMIN"];
 
@@ -24,6 +25,36 @@ const bookingInclude = {
     },
   },
 };
+
+function canMarkAttendance(booking) {
+  if (!booking || booking.status === "CANCELLED") {
+    return false;
+  }
+
+  const minutes = booking.weeklyClass?.startTimeMinutes;
+
+  if (
+    !booking.classDate ||
+    !Number.isInteger(minutes) ||
+    minutes < 0 ||
+    minutes >= 1440
+  ) {
+    return false;
+  }
+
+  try {
+    const date = new Date(booking.classDate)
+      .toISOString()
+      .slice(0, 10);
+
+    const startsAt = localToUtc(date, minutes);
+
+    return Number.isFinite(new Date(startsAt).getTime()) &&
+      new Date(startsAt).getTime() <= Date.now();
+  } catch {
+    return false;
+  }
+}
 
 function parseDate(value) {
   if (typeof value !== "string") return null;
@@ -128,7 +159,10 @@ export const getAttendance = async (req, res, next) => {
       success: true,
       count: bookings.length,
       summary,
-      bookings,
+      bookings: bookings.map((booking) => ({
+        ...booking,
+        canMarkAttendance: canMarkAttendance(booking),
+      })),
     });
   } catch (error) {
     next(error);
@@ -186,7 +220,19 @@ export const markAttendance = async (req, res, next) => {
     // updateMany ensures the ownership and cancellation
     // checks are enforced by the database update itself.
     const result = await serial(async tx=>{
-    if (!await tx.weeklyClassBooking.findFirst({where,select:{id:true}})) return {count:0};
+    const existingBooking = await tx.weeklyClassBooking.findFirst({
+      where,
+      include: bookingInclude,
+    });
+
+    if (!existingBooking) return { count: 0 };
+
+    if (!canMarkAttendance(existingBooking)) {
+      throw Object.assign(
+        new Error("Attendance is unavailable until the class starts."),
+        { statusCode: 409 }
+      );
+    }
     const usage=await tx.membershipUsage.findFirst({where:{weeklyClassBookingId:bookingId,action:"RESERVE"}});
     if(usage && usage.serviceAt>new Date()) throw Object.assign(new Error("Class has not started"),{statusCode:409});
     const result = await tx.weeklyClassBooking.updateMany({
@@ -221,7 +267,10 @@ export const markAttendance = async (req, res, next) => {
         attendanceStatus === null
           ? "Attendance cleared successfully."
           : "Attendance updated successfully.",
-      booking,
+      booking: {
+        ...booking,
+        canMarkAttendance: canMarkAttendance(booking),
+      },
     });
   } catch (error) {
     next(error);

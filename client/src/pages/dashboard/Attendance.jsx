@@ -99,6 +99,11 @@ export default function Attendance() {
     fetchAttendance();
   }, [fetchAttendance]);
   const markAttendance = async (bookingId, status) => {
+    const booking = bookings.find((item) => item.id === bookingId);
+
+    if (!booking?.canMarkAttendance || savingId !== null) {
+      return;
+    }
     setSavingId(bookingId);
     setError("");
     setMessage("");
@@ -378,7 +383,7 @@ export default function Attendance() {
                         <div className="flex items-center gap-2">
                           <select
                             value={booking.attendanceStatus || ""}
-                            disabled={savingId !== null || loading}
+                            disabled={savingId !== null || loading || !booking.canMarkAttendance}
                             onChange={(e) =>
                               markAttendance(booking.id, e.target.value || null)
                             }
@@ -391,6 +396,11 @@ export default function Attendance() {
                               </option>
                             ))}
                           </select>
+                          {!booking.canMarkAttendance && (
+                            <span className="text-xs text-gray-500">
+                              Not available yet
+                            </span>
+                          )}
                           {savingId === booking.id && (
                             <RefreshCw
                               size={16}
