@@ -3,12 +3,88 @@
 > **Project status:** In development  
 > **Started:** November 16, 2026  
 > **Developer:** Stevenson  
-> **Current phase:** Customer frontend verification — membership booking and cancellation  
-> **Next task:** Restore local services; verify the outstanding December 30 test reservation and credit balance, then commit frontend corrections.  
-> **Last updated:** December 25, 2026  
-> **Milestones:** 207 tracked successful checks; core local membership and payment workflows tested; production readiness incomplete.
+> **Current phase:** Production deployment — database migration rehearsal  
+> **Next task:** Inspect Render Recovery restore configuration; verify separate database and cost before approving any restoration.  
+> **Last updated:** December 29, 2026  
+> **Milestones:** Local payment, membership, attendance and cancellation checks passed within tested scope; production backup inspected and upgrade SQL generated; deployment pending.
 
 A full-stack studio management application for dancers, instructors, managers, and administrators. Build and test this application separately from the existing [Freedom Dance Studio website](https://vegasfreedomdancestudio.com/), then deploy the validated replacement on the existing `vegasfreedomdancestudio.com` domain. Keep the current public site online until cutover.
+
+## December 29, 2026 — authoritative pause checkpoint
+
+This checkpoint supersedes older next-task instructions below. Historical sections are retained for reference, not instructions to rerun completed tests. Goal: launch on the existing vegasfreedomdancestudio.com domain as soon as safely possible; keep existing site online until validated cutover. Stripe remains the payment provider. WhatsApp, SMS and AI enhancements are deferred until after launch. January 4 is a target, not a guarantee.
+
+### Exact next action on return
+
+1. Open Render production database `freedom dance studio` → Recovery → Restore database. Inspect configuration only. Verify that recovery creates a **separate** database, its region, plan, cost and expiry/cleanup options. Do not approve a restore or additional charges until Stevenson agrees. Never replace the live database for a rehearsal.
+2. If acceptable, create an isolated recovery database at a suitable point in time, or arrange a separate PostgreSQL 18 restore environment. Verify identity and isolation before any writes. No Docker installed locally; only PostgreSQL 17.12 is installed. Local test user cannot create databases; postgres administrator password attempt failed. Do not weaken test guards or reset either existing database.
+3. Rehearse reviewed upgrade SQL against the isolated production copy. Compare all existing row counts and preferably row fingerprints before/after; verify schema diff empty, constraints/indexes, application startup and legacy bookings. Test actual restoration, not just archive listing. If using a PITR clone, note that this tests PITR rather than the downloaded logical export itself. Keep external services disabled and do not send real customer notifications from a clone.
+4. Reconcile migration history deliberately. Production has three November migrations not present in the current repository. Do not blindly apply the December baseline or mark it applied before verifying equivalent schema. Recover historical migration files/checksums from Git if available; design and rehearse a consistent migration path for both existing and fresh databases. Preserve historical migration records. Inspect startup database readiness implementation for required migration names.
+5. Before production upgrade, coordinate a maintenance window / prevent concurrent writes, take a fresh verified backup and note recovery timestamp. Recompute diff against current production, review entire SQL, rehearse exact execution and rollback plan, then apply only with explicit approval. Verify data preservation and migration history before deploying.
+
+### Local work completed December 29
+
+- Attendance: 12/12 automated checks passed, including future booking rejection (409), Vegas time conversion, instructor authentication, past attendance transitions and restoration of original attendance. Commit `b9eaf0b Prevent premature attendance updates for all class bookings` pushed to origin/master. Backend `server/src/controllers/attendanceController.js` and frontend `client/src/pages/dashboard/Attendance.jsx`. UI requires refresh after class starts; current weekly class time used for eligibility. No new attendance policy approved.
+- Unpaid order cancellation: 15/15 checks passed. Synthetic $20 PAY_AT_STUDIO order `4a676b64-a188-4a0a-8757-66f7b5c9f989` cancelled by manager; guest/dancer/instructor denied, capacity released, no payment created, replay idempotent. Existing cash/Zelle and Stripe sandbox results retained in historical sections.
+- Local Prisma schema validated; `prisma migrate diff --from-config-datasource --to-schema prisma/schema.prisma --script` returned empty migration against isolated local test DB. Local public tables 45, no migration history table; users 17, weekly classes 7, orders 27, payments 17, subscriptions 8 at inspection. Do not copy synthetic data into production. Fresh migration chain verification remains separate from schema equality.
+- Git status clean at final inspection. Node v24.18.0, npm 11.16.0, Prisma 7.10.1. Server scripts: build `prisma generate`, start `node src/index.js`, db:deploy `prisma migrate deploy`. Do not enable db:deploy on Render until history reconciled.
+
+### Production Render configuration and security
+
+- Existing production database `freedom_dance_studio`, PostgreSQL 18.7. New service configuration prepared but deployment not confirmed. Health path `/api/health`, auto-deploy intended Off, pre-deploy command empty until migration plan ready. No persistent disk or secret files needed based on current configuration. Recheck saved settings before deploying.
+- Database credential rotated twice after accidental disclosure. Latest login `freedom_api_user`; masked inspection verified `session_user=freedom_api_user`, `current_user=freedom_dance_studio_user` (effective role). Previous exposed credentials revoked according to user confirmation. Never include URLs, passwords or keys in README/chat/Git. Internal URL belongs in Render service `DATABASE_URL`; external URL only for secure local verification. Use PowerShell `Read-Host -AsSecureString`, not ordinary prompt or clipboard captured before copying command. Clear temporary env variables/files and clipboard after use. Do not repeat old exposed credentials.
+- Production startup code calls `verifyDatabaseReadiness()` before listening. Production live Stripe/payment flags currently restricted; review env gates, payment mode/account and webhook signing secret before enabling. Email/password reset delivery also needs production configuration. No live payment or production deployment confirmed.
+
+### Production inventory (read-only inspection)
+
+28 public tables including `_prisma_migrations`. Existing records: User 8, Session 21, WeeklyClass 18, WeeklyClassBooking 12, DanceClass 1, Event 6, EventSession 3, EventTicketSession 4, EventTicketType 6, Notification 6, NotificationDelivery 23, NotificationPreference 1, RentalCategory 18, RentalPricingRule 11, RoomOperatingHours 12, StudioRoom 2. Other existing tables inspected had zero rows. Counts are historical snapshot, not necessarily current at return.
+
+Applied production migrations (all finished, no rollback):
+
+- `20261116164814_init_users_sessions`
+- `add_dance_classes_and_bookings`
+- `20261119_add_weekly_classes`
+
+Current repository migration folders:
+
+- `20261211000000_production_baseline`
+- `20261213000000_add_zelle_order_method`
+- `20261214000000_add_password_reset_tokens`
+
+### Backup and migration artifacts on Stevenson's computer
+
+- Render Recovery: three-day PITR window reported. Recheck window on return; the December 29 recovery point may expire during break.
+- Logical export completed December 29. Initial download was zero bytes; valid second download was 30,206 bytes. Copied to `D:\Backups\FreedomDanceStudio\production-2026-12-29.tar.gz`; SHA256 matched original, tar listing passed and production `toc.dat` found. Keep private, outside Git, preferably encrypted/restricted access. Empty copies are not usable backups.
+- Extracted catalog: `D:\Backups\FreedomDanceStudio\restore-check-20261229-115517\2026-12-29T07_25Z\freedom_dance_studio`. Windows tar normalized colon to underscore. `pg_restore` 17.12 `--list` succeeded: directory archive, 219 TOC entries, dump format 1.16-0, created 07:29:15, dumped by/from PostgreSQL 18.7. Actual restoration NOT tested; readable catalog is not proof of restorability. Prefer PostgreSQL 18 tools/server for rehearsal.
+- Incremental SQL: `D:\Backups\FreedomDanceStudio\production-upgrade-review.sql`, 49,925 bytes. Generated using Prisma migrate diff with temporary production review config and read-only connection options; no SQL applied. Adds 18 tables (orders, items, payments, refunds, webhooks, membership plans/subscriptions/participants/entitlements/usages/billing, private lesson packages/purchases/availability/exceptions/reservations/participants, password reset tokens), six nullable columns on existing tables, notification enum values, indexes and foreign keys. Initial scan showed no explicit destructive statements; ON DELETE/ON UPDATE clauses are referential actions, not immediate data deletions. Full review and rehearsal still required. Expected public table count 46 including migration history, subject to fresh diff. Do not execute this file merely because initial scan passed.
+
+### Restart routine after break
+
+Stevenson shuts down development terminals/services when taking a break. PostgreSQL may remain running. First inspect Git and listening ports; do not assume services are running. Local services are not required just to inspect Render Recovery.
+
+```powershell
+cd D:\Projects\freedom-dance-management
+git status --short
+git log -3 --oneline
+Get-NetTCPConnection -State Listen -ErrorAction SilentlyContinue | Where-Object { $_.LocalPort -in 5173,5001,51212,5432 } | Select-Object LocalAddress,LocalPort,OwningProcess
+```
+
+If local testing is needed, start only missing services in separate terminals. T1 client: `npm run dev -- --mode stripe-sandbox --port 5173 --strictPort` from client. T2 server: set `$env:NODE_ENV="test"` and `$env:FDS_STRIPE_SANDBOX="false"`, then `npm start` from server. T4 commands. T3 Prisma Studio optional; T5 Stripe CLI only for intentional sandbox testing. Verify direct and proxy `/api/health` with external flags disabled. Do not kill unrelated processes or connect local test app to production.
+
+### Remaining launch checklist
+
+- [ ] Isolated recovery/upgrade rehearsal and consistent migration history, fresh database chain verification.
+- [ ] Fresh production backup and approved production upgrade; preserve existing data.
+- [ ] Render backend deployment and health/startup verification; secure CORS/cookies and environment settings.
+- [ ] Confirm actual 2027 instructor/class schedule, prices, membership catalog and legacy reservation visibility. No synthetic records in production. First beginner class free policy, registered drop-in $20/hour, walk-in $30/hour, $150 unlimited + one hour private/month, instructor program $150 for two hours/week; verify implementation and other prices with owner.
+- [ ] Configure production Stripe with correct live account and new webhook secret; test safe controlled checkout, payment confirmation, idempotency and cash/Zelle workflows. No live charge without approval.
+- [ ] Configure necessary transactional email and password reset; keep SMS/AI/WhatsApp deferred.
+- [ ] Netlify preview/staging build, API routing, authentication, role dashboards, booking and payment smoke tests; retain existing public site until cutover and have rollback plan.
+- [ ] Final production verification and launch on existing domain.
+
+**Pause status:** No production upgrade executed, no new backend/frontend deployment confirmed. Immediate blocker is safe isolated recovery rehearsal and migration-history reconciliation. No need to repeat completed local feature tests unless changes affect them. This README is a checkpoint, not a claim of production readiness.
+
+---
 
 ## Project in Action
 
