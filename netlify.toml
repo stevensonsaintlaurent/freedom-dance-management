@@ -7,13 +7,12 @@
   NODE_VERSION = "24"
   VITE_STRIPE_CHECKOUT_ENABLED = "false"
 
-# API proxy will be configured after Render provides
-# the actual backend URL.
+# Forward API requests to the production Render backend.
 
 [[redirects]]
   from = "/api/*"
-  to = "/api-unavailable.json"
-  status = 503
+  to = "https://freedom-dance-api.onrender.com/api/:splat"
+  status = 200
   force = true
 
 [[redirects]]
