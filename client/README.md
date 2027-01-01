@@ -1,300 +1,137 @@
-# Freedom Dance Studio Management Platform
+# Freedom Dance Studio — Development Checkpoint
 
-## Latest Development Checkpoint — December 30, 2026
+**Date:** January 1, 2027  
+**Status:** Hosted frontend and backend operational; controlled production testing in progress. Not yet approved for public launch.
 
-### Project Objective
+## 1. Resume here
 
-Complete the production deployment of the Freedom Dance Studio Management Platform and make it available to real dancers, instructors, managers and administrators.
+The owner does not yet have a production administrator or manager account. The next task is to inspect the current authentication schema and existing staff provisioning mechanism, then securely create an authorized administrator account and manager account as needed. Do not promote a public dancer account without explicit authorization. Do not expose credentials or enable public staff registration.
 
-**Target launch: January 4, 2027.**
+After provisioning, sign in to the manager dashboard and locate the pending $40 test order described below. Verify both reservations are visible. Because this is a test order and no actual money has been received, do not record a fictitious production payment. Cancel the test order through the supported workflow after inspection, or use an isolated test environment for payment-recording verification.
 
-The priority is deployment, not additional feature development. Nonessential improvements will be implemented after launch.
+## 2. Deployment
 
----
+- Repository: `stevensonsaintlaurent/freedom-dance-management`
+- Branch: `master`
+- Local project: `D:\Projects\freedom-dance-management`
+- Render service: `freedom-dance-api`
+- Backend: https://freedom-dance-api.onrender.com
+- Frontend: https://freedom-dance-management.netlify.app
+- Existing public website: https://vegasfreedomdancestudio.com — keep running until launch approval.
+- Render deployment screenshot: commit `47339eb`, successful January 1, 2027, 03:14:47 GMT+3.
 
-## 1. Completed Application Functionality
+### Render settings
 
-- [x] User registration and authentication
-- [x] Role-based access control
-- [x] Dancer dashboard
-- [x] Instructor dashboard
-- [x] Manager dashboard
-- [x] Administrator dashboard
-- [x] Class reservations and cancellations
-- [x] Membership purchases and eligibility
-- [x] Membership class reservations
-- [x] Membership allowance management
-- [x] Stripe sandbox payment testing
-- [x] Stripe webhook processing
-- [x] Cash and Zelle payment recording
-- [x] Duplicate payment protection
-- [x] Class capacity protection
-- [x] Instructor attendance management
-- [x] Prevention of premature attendance updates
+| Setting            | Value                                   |
+| ------------------ | --------------------------------------- |
+| Root directory     | `server`                                |
+| Build command      | `npm ci --include=dev && npm run build` |
+| Start command      | `npm start`                             |
+| Node version       | `24.18.0`                               |
+| Readiness endpoint | `/api/ready`                            |
 
-## 2. Database Preparation — Completed
+Initial build failed with `vite: not found` because the repository-root build invoked the client without its dependencies. Setting the Render root directory to `server` resolved the observed build failure.
 
-- [x] Production database backup downloaded
-- [x] Backup archive integrity verified
-- [x] Temporary PostgreSQL database restored using Render Recovery
-- [x] Production migration SQL generated
-- [x] Migration SQL reviewed
-- [x] 263 migration statements successfully executed on temporary database
-- [x] All original table data fingerprints preserved during migration
-- [x] 18 new tables created
-- [x] Historical migration records backed up
-- [x] Historical migration table archived
-- [x] All three current Prisma migrations registered
-- [x] Prisma migration history synchronized
-- [x] Zero schema differences on temporary database
-- [x] Fresh migration chain successfully tested
-- [x] Original production database URL verified
-- [x] Final production migration SQL checksum verified
+### Netlify settings
 
-**Do not repeat these completed tests unless the database schema or migration files change.**
+| Setting           | Value                      |
+| ----------------- | -------------------------- |
+| Project           | `freedom-dance-management` |
+| Branch            | `master`                   |
+| Base directory    | `client`                   |
+| Build command     | `npm run build`            |
+| Publish directory | `dist`                     |
+| Node version      | `24`                       |
 
-## 3. Database Migration Verification Results
+The API proxy is operational as evidenced by the hosted readiness response. Intended routing is `/api/*` to `https://freedom-dance-api.onrender.com/api/:splat` before the SPA fallback `/*` to `/index.html`. Inspect the current committed `netlify.toml` before editing; its final contents were not independently inspected for this checkpoint.
 
-### Temporary database
+Stripe checkout remains unavailable in the observed hosted checkout. Keep it disabled until live credentials, webhook security and payment verification are ready. Never place server secrets in Vite variables or Git.
 
-- Render service: freedom-migration-rehearsal
-- Database: freedom_dance_studio_0611
-- PostgreSQL version: 18.7
-- Original public tables: 28
-- New application tables: 18
-- Final public tables: 46, including Prisma migration history
-- Archived historical migrations: 3
-- Current registered migrations: 3
+## 3. Completed hosted tests
 
-Final Prisma results:
+- [x] Render deployment succeeded.
+- [x] Netlify frontend loads.
+- [x] Direct backend `/api/ready` returned `success: true`, `database: ready`.
+- [x] Netlify `/api/ready` returned the same successful response.
+- [x] Dancer account access succeeded after an initial `Request origin not allowed` registration error. Exact final origin configuration should be inspected before domain cutover.
+- [x] First beginner class checkout returned $0.
+- [x] Free order completed, reservation confirmed, item fulfilled, cart cleared.
+- [x] Dancer dashboard displayed matching reservation and order.
+- [x] Returning dancer selected two classes and received a $40 total ($20 per class).
+- [x] Pay-at-studio checkout created a pending unpaid order with both items pending; cart cleared.
 
-- Database schema is up to date.
-- Empty migration.
-- Migration history reconciled.
-- Production database untouched.
+These are observed UI/readiness results, not a comprehensive database audit or security certification.
 
-### Current Prisma migrations
+## 4. Hosted test records
 
-1. 20261211000000_production_baseline
-2. 20261213000000_add_zelle_order_method
-3. 20261214000000_add_password_reset_tokens
+### Free reservation
 
-### Fresh migration test
+- Beginner Kizomba, Monday January 4, 2027, 6 PM.
+- Reference: `FDS-ORD-20270101-8c5bdd77-e132-4800-af50-259d6b2d2923`
+- Total: $0.00; order COMPLETED; payment status PAID (zero balance, not a monetary payment); reservation CONFIRMED; item FULFILLED.
 
-- Database: freedom_dance_studio_test
-- Isolated schema: fds_verify_1798630303
-- PostgreSQL version: 17.12
-- All three migrations successfully applied.
-- Prisma migration status: up to date.
-- Schema comparison: zero differences.
+### Pay-at-studio reservation
 
-The isolated verification schema remains available for inspection.
+- Ladies Styling Bachata and Beginner Bachata, Monday January 11, 2027.
+- Reference: `FDS-ORD-20270101-0ac9bc59-7e83-4bf3-8811-87a67182542b`
+- Total: $40.00; order PENDING; payment UNPAID; both reservations PENDING.
+- Do not place another duplicate order. No actual payment was demonstrated.
+- Review and clean up test reservations through authorized workflows before launch, preserving audit history.
 
-## 4. Production Database
+## 5. Remaining launch checklist
 
-- Hosting provider: Render
-- Region: Oregon
-- Database: freedom_dance_studio
-- Host: dpg-dbtj1ag8v5cc739579ig-a.oregon-postgres.render.com
-- Database username: freedom_api_user
-- Port: 5432
+- [ ] Secure administrator and manager provisioning; verify role restrictions.
+- [ ] Manager dashboard: orders, bookings, cancellation and payment workflow (actual receipts only in production).
+- [ ] Instructor accounts, assigned classes and attendance permissions.
+- [ ] Membership catalog, purchases, entitlements and customer dashboard.
+- [ ] Confirm current production schedule and pricing: first beginner class free, registered drop-in $20/hour, walk-in $30/hour; verify exceptions and membership plans with owner.
+- [ ] Verify production migration history and backup status against latest project records; do not rerun migrations blindly.
+- [ ] Verify email delivery and password reset readiness.
+- [ ] Configure and verify production Stripe, signed webhooks and payment reconciliation before enabling online checkout.
+- [ ] Review authentication, allowed origins, cookies, authorization and readiness checks.
+- [ ] Verify mobile experience and remove/cancel authorized test reservations.
+- [ ] Plan custom domain cutover and rollback; retain existing website until approved.
+- [ ] Final end-to-end launch approval.
 
-Never include database passwords or complete connection URLs in this README, Git commits or chat messages.
+WhatsApp, SMS and AI enhancements are deferred until after the initial launch. No claim is made that production card payments or staff workflows have passed today.
 
-### Production migration SQL
+## 6. Returning from a break
 
-Location:
+The owner shuts down local development terminals and services when taking a break. Hosted Render and Netlify services are separate and need not be stopped. Check actual local state before starting anything.
 
-`D:\Backups\FreedomDanceStudio\production-final-review.sql`
+In PowerShell:
 
-Verified SHA256:
+```powershell
+cd D:\Projects\freedom-dance-management
+git status --short
+git log -3 --oneline
+Get-NetTCPConnection -State Listen -ErrorAction SilentlyContinue |
+  Where-Object { $_.LocalPort -in 5173,5001,51212,5432 } |
+  Select-Object LocalAddress,LocalPort,OwningProcess
+Invoke-RestMethod 'https://freedom-dance-api.onrender.com/api/ready'
+Invoke-RestMethod 'https://freedom-dance-management.netlify.app/api/ready'
+```
 
-`a0a632346d7800c9917b8694a7ce04b8fa0bc33f0f7afe2f7c7454462f949e5f`
+Only if local development is required, restart the backend and frontend in separate terminals after confirming the local test database and environment guards.
 
-The final production migration SQL matches the successfully rehearsed migration exactly.
+Backend (local test only):
 
-### Backup locations
-
-Production backup:
-
-`D:\Backups\FreedomDanceStudio\production-2026-12-29.tar.gz`
-
-Original migration review:
-
-`D:\Backups\FreedomDanceStudio\production-upgrade-review.sql`
-
-Temporary database historical migration backup:
-
-`D:\Backups\FreedomDanceStudio\rehearsal-migration-history-2026-12-30T11-26-56-331Z.json`
-
-Historical migration backup SHA256:
-
-`47c347a09debb3c683cac0ee5b2d80caead4d60f7613f448926c405f4faae6ac`
-
-## 5. Exact Stopping Point
-
-The production migration SQL has passed its final comparison.
-
-The developer opened or checked the Render Recovery page and reported completion. However, the exact recovery timestamp has not been independently confirmed, and explicit authorization to execute the production upgrade remains pending.
-
-The developer decided to take a break before modifying production.
-
-### Current production status
-
-- Production database has not been upgraded.
-- Production migration history has not been modified.
-- Existing customer records remain untouched.
-- Production backend deployment has not been confirmed.
-- Live Stripe payments have not been enabled.
-- New frontend has not been deployed.
-- Existing public website remains in service.
-
-## 6. First Action When Returning
-
-**Continue directly with the production upgrade. Do not restart the migration rehearsal.**
-
-1. Confirm the latest available Render recovery point.
-2. Obtain explicit authorization for the production upgrade.
-3. Back up the actual production migration history.
-4. Execute the verified production migration SQL inside a controlled transaction.
-5. Verify existing application data is preserved.
-6. Archive the original production migration history.
-7. Register the three current Prisma migrations.
-8. Confirm Prisma migration status and zero schema differences.
-9. Proceed directly to backend deployment.
-
-The production migration history reconciliation uses the controlled rebaseline approach successfully rehearsed on the temporary database.
-
-Never run Prisma migrate reset or blindly apply the baseline migration against the existing production database.
-
-## 7. Remaining Deployment Tasks
-
-- [ ] Confirm production recovery point
-- [ ] Upgrade production database
-- [ ] Reconcile production migration history
-- [ ] Verify backend production startup and database readiness
-- [ ] Deploy backend on Render
-- [ ] Configure production environment variables
-- [ ] Configure live Stripe payments
-- [ ] Configure production Stripe webhook
-- [ ] Enable essential transactional emails
-- [ ] Configure actual instructors and staff
-- [ ] Configure actual class schedules
-- [ ] Configure current membership plans and prices
-- [ ] Deploy frontend on Netlify
-- [ ] Verify customer registration and login
-- [ ] Verify real customer reservations
-- [ ] Verify live payment and fulfillment
-- [ ] Soft launch
-- [ ] Public launch
-
-## 8. Current Studio Pricing
-
-- First beginner class: FREE
-- Registered drop-in: $20 per hour
-- Walk-in without registration: $30 per hour
-- New Year special membership: $150 per month, including unlimited classes and one hour of private lessons per month
-- Independent instructor program: $150 per month, including two hours of studio time per week
-
-Confirm the remaining membership and couples pricing before publishing the final catalog.
-
-## 9. Features Postponed Until After Launch
-
-- WhatsApp integration
-- Artificial intelligence features
-- SMS notifications
-- Advanced reporting
-- Additional dashboard improvements
-- Nonessential design improvements
-- Performance optimizations that do not block launch
-
-These features can be developed while customers are already using the platform.
-
-## 10. Development Environment
-
-Project directory:
-
-`D:\Projects\freedom-dance-management`
+```powershell
+cd D:\Projects\freedom-dance-management\server
+$env:NODE_ENV = 'test'
+$env:FDS_STRIPE_SANDBOX = 'false'
+npm start
+```
 
 Frontend:
 
-`D:\Projects\freedom-dance-management\client`
+```powershell
+cd D:\Projects\freedom-dance-management\client
+npm run dev -- --port 5173 --strictPort
+```
 
-Backend:
+Do not start Stripe CLI or external workers unless needed for a specific test. Do not reset or seed the production database. Do not paste database URLs, passwords or secret keys into chat.
 
-`D:\Projects\freedom-dance-management\server`
+## 7. Checkpoint scope
 
-Technology stack:
-
-- React
-- Vite
-- Node.js
-- Express
-- PostgreSQL
-- Prisma
-- Stripe
-- Resend
-- Render
-- Netlify
-
-### Terminal organization
-
-- Terminal 1: Frontend
-- Terminal 2: Backend
-- Terminal 3: Prisma Studio, when required
-- Terminal 4: Development and deployment commands
-- Terminal 5: Stripe CLI, when required
-
-The developer closes all development terminals and services when taking a break. PostgreSQL may remain running.
-
-Check service availability before restarting anything. Frontend, backend and Stripe CLI are not required for the production database migration itself.
-
-### Git checkpoint
-
-Last confirmed commit:
-
-`ddb4936 — take a break for later today`
-
-Branch: master
-
-Local and remote branches were synchronized at the last confirmed checkpoint.
-
-Working directory was clean after the fresh migration test.
-
-## 11. Launch Schedule
-
-Proposed target:
-
-| Date        | Objective                                          |
-| ----------- | -------------------------------------------------- |
-| December 30 | Production database upgrade and backend deployment |
-| December 31 | Live payments, emails and frontend deployment      |
-| January 1   | Actual studio information and final testing        |
-| January 2   | Soft launch with selected dancers and instructors  |
-| January 3   | Public launch target                               |
-| January 4   | Regular classes resume                             |
-
-These dates are targets, not guaranteed deadlines.
-
-## 12. Development Rules Going Forward
-
-- Do not repeat successful tests unnecessarily.
-- Do not introduce new features before launch.
-- Focus exclusively on launch-critical issues.
-- Combine related deployment checks whenever possible.
-- Provide complete PowerShell commands ready to copy and paste.
-- Protect production customer data.
-- Keep the existing website online until the replacement is ready.
-- Never expose credentials.
-- Do not enable live payments before production payment safeguards are configured.
-- Retain the temporary Render database until the production upgrade is verified, then review whether it can be removed to avoid unnecessary hosting charges.
-
-## Final Objective
-
-Launch a secure, functional platform that Freedom Dance Studio customers can use to register, reserve classes, purchase memberships and make payments.
-
-The core application has been developed and extensively tested.
-
-**We are now in the deployment phase, not the development phase.**
-
-Next session: proceed directly to the production database upgrade after confirming recovery and authorization.
+This is a standalone continuation note based on the observed deployment and checkout results, not a replacement for the existing comprehensive repository README. The current repository, production database, staff provisioning scripts and final environment values were not independently inspected during creation of this note. Append this checkpoint to the existing README or save it separately; preserve earlier migration and security records.
